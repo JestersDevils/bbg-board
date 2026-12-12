@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>US Markets Monitor</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmYTAyOCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxwb2x5bGluZSBwb2ludHM9IjgwLDM2MCAxNzAsMjgwIDI0MCwzMjAgMzMwLDE5MCA0MzAsMTQwIiBmaWxsPSJub25lIiBzdHJva2U9IiMzZmUzNmIiIHN0cm9rZS13aWR0aD0iMjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjx0ZXh0IHg9IjgwIiB5PSI0NTAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtd2VpZ2h0PSI3MDAiIGZvbnQtc2l6ZT0iNjQiIGZpbGw9IiNmZmEwMjgiPk1LVFM8L3RleHQ+PC9zdmc+Cg==" type="image/svg+xml">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #000; }
+.bb { --bb-bg:#000; --bb-panel:#0b0b0b; --bb-line:#2a2a2a; --bb-amber:#ffa028; --bb-fg:#e8e8e8; --bb-dim:#8a8a8a; --bb-up:#3fe36b; --bb-dn:#ff4d4d;
+  background:var(--bb-bg); color:var(--bb-fg); font-family:'IBM Plex Mono','SF Mono',Menlo,Consolas,'Liberation Mono',monospace; font-size:12px; line-height:1.35;
+  padding:max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); min-height:100vh; font-variant-numeric:tabular-nums; }
+.bb-top { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; border-bottom:2px solid var(--bb-amber); padding:2px 2px 6px; }
+.bb-title { color:var(--bb-amber); font-weight:700; font-size:15px; letter-spacing:.06em; margin:0; }
+.bb-status { font-weight:700; }
+.bb-status .open { color:#000; background:var(--bb-up); padding:0 6px; }
+.bb-status .closed { color:#000; background:var(--bb-dn); padding:0 6px; }
+.bb-meta { color:var(--bb-dim); margin-left:auto; }
+.bb-actions { display:flex; gap:6px; }
+.bb button { font:inherit; background:#111; color:var(--bb-amber); border:1px solid var(--bb-amber); padding:3px 8px; cursor:pointer; }
+.bb button:hover, dialog button:hover { background:var(--bb-amber); color:#000; }
+.bb button.spin { opacity:.6; }
+.bb-error { border:1px solid var(--bb-dn); color:var(--bb-dn); padding:6px 8px; margin:6px 0; white-space:pre-wrap; }
+.bb-take { margin:6px 2px; }
+.bb-tape { display:flex; overflow-x:auto; border:1px solid var(--bb-line); margin:4px 0 8px; scrollbar-width:thin; }
+.bb-tick { flex:1 0 auto; padding:4px 10px; border-right:1px solid var(--bb-line); white-space:nowrap; }
+.bb-tick b { color:var(--bb-amber); margin-right:6px; }
+.bb-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr)); gap:8px; }
+.bb-panel { background:var(--bb-panel); border:1px solid var(--bb-line); min-width:0; }
+.bb-panel.wide { grid-column:1/-1; }
+.bb-h { display:flex; justify-content:space-between; align-items:baseline; gap:8px; background:var(--bb-amber); color:#000; font-weight:700; padding:2px 6px; letter-spacing:.04em; margin:0; font-size:12px; }
+.bb-h small { font-weight:400; font-size:11px; }
+.bb-body { padding:6px; }
+.bb-note { color:var(--bb-dim); font-size:11px; margin:4px 2px 0; }
+.bb-tw { overflow-x:auto; }
+.bb table { width:100%; border-collapse:collapse; }
+.bb th { color:var(--bb-amber); font-weight:400; text-align:right; padding:2px 6px; border-bottom:1px solid var(--bb-line); white-space:nowrap; }
+.bb td { text-align:right; padding:2px 6px; border-bottom:1px solid #151515; white-space:nowrap; }
+.bb th:first-child, .bb td:first-child, .bb th.l, .bb td.l { text-align:left; }
+.bb td.sym { color:var(--bb-amber); }
+.bb td.nm { color:var(--bb-dim); text-align:left; }
+.bb tbody tr:hover td { background:#1a1a1a; }
+.up { color:var(--bb-up); } .dn { color:var(--bb-dn); } .flat { color:var(--bb-fg); }
+.bb td.msg { color:var(--bb-dim); text-align:left; padding:8px 6px; }
+.gapwrap { display:inline-flex; width:120px; }
+.gapwrap > span { width:60px; display:flex; }
+.gapwrap > span:first-child { justify-content:flex-end; }
+.gapwrap > span:last-child { border-left:1px solid #555; }
+.gapbar { display:inline-block; height:8px; }
+.bb-heat { display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:2px; }
+.bb-cell { padding:6px 4px; text-align:center; color:#fff; min-height:38px; }
+.bb-cell .s { font-weight:700; display:block; }
+.bb-cell .n { font-size:10px; opacity:.85; display:block; }
+.bb-chart { position:relative; min-height:240px; }
+.bb-chart svg { display:block; width:100%; }
+.bb-chart text { fill:var(--bb-dim); font-family:inherit; font-size:10px; }
+.bb-tip { position:absolute; pointer-events:none; background:#111; border:1px solid var(--bb-amber); padding:4px 6px; font-size:11px; white-space:nowrap; z-index:2; }
+.bb-legend { display:flex; flex-wrap:wrap; gap:4px 14px; margin:0 0 4px; padding:0; list-style:none; color:var(--bb-dim); }
+.bb-legend i { display:inline-block; width:12px; height:3px; margin-right:5px; vertical-align:middle; }
+.bb-kpi { display:flex; gap:18px; flex-wrap:wrap; margin:2px 0 6px; }
+.bb-kpi div span { display:block; color:var(--bb-dim); font-size:11px; }
+.bb-kpi div b { font-size:18px; font-weight:400; }
+.bb-kpi div b span { display:inline; font-size:18px; }
+.bb-about { margin:10px 2px; color:var(--bb-dim); }
+.bb-about summary { color:var(--bb-amber); cursor:pointer; }
+.bb-about p { margin:4px 0; max-width:900px; }
+.bb-foot { color:var(--bb-dim); font-size:11px; margin:8px 2px; }
+dialog { background:#0b0b0b; color:#e8e8e8; border:1px solid #ffa028; padding:0; width:min(520px, 94vw); font-family:'IBM Plex Mono','SF Mono',Menlo,Consolas,monospace; font-size:12px; }
+dialog::backdrop { background:rgba(0,0,0,.7); }
+dialog .bb-h { background:#ffa028; color:#000; font-weight:700; padding:4px 8px; margin:0; font-size:12px; }
+.bb-form { padding:10px; display:grid; gap:8px; }
+.bb-form label { display:grid; gap:3px; color:#ffa028; }
+.bb-form input, .bb-form select { font:inherit; background:#000; color:#e8e8e8; border:1px solid #333; padding:5px 6px; }
+.bb-form-actions { display:flex; gap:6px; justify-content:flex-end; margin-top:4px; }
+dialog button { font:inherit; background:#111; color:#ffa028; border:1px solid #ffa028; padding:4px 10px; cursor:pointer; }
+dialog button.primary { background:#ffa028; color:#000; }
+.bb-note { color:#8a8a8a; }
+</style>
+</head>
+<body>
+<div class="bb">
+  <header class="bb-top">
+    <h1 class="bb-title">US MARKETS MONITOR</h1>
+    <span class="bb-status" id="status">—</span>
+    <span class="bb-meta" id="meta">Times ET</span>
+    <span class="bb-actions">
+      <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
+      <button id="btn-settings" title="Settings">⚙ SETTINGS</button>
+    </span>
+  </header>
+  <div class="bb-error" id="error" hidden></div>
+  <p class="bb-take" id="takeaway">—</p>
+  <div class="bb-tape" id="tape"></div>
+
+  <div class="bb-grid">
+    <section class="bb-panel wide">
+      <h2 class="bb-h"><span>OPEN / CLOSE · <span id="oc-mode">INDICATED OPEN</span></span><small>Index ETFs · futures proxy = 24h-venue &amp; extended-hours trading</small></h2>
+      <div class="bb-body bb-tw">
+        <table><thead><tr>
+          <th>Ticker</th><th class="l">Index</th><th>Session</th><th>Prev close</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Day %</th>
+          <th>24h last</th><th>Indicated open</th><th>Gap</th><th>Gap %</th><th class="l">Gap</th><th class="l">Basis</th><th>As of</th>
+        </tr></thead><tbody id="oc-rows"></tbody></table>
+      </div>
+      <p class="bb-note">When the market is closed, the indicated open is the latest trade after the 4pm close (after-hours, the 24-hour overnight venue, or pre-market) compared with that close. Once the market opens it shows the actual open versus the prior close.</p>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>INTRADAY · % FROM PRIOR CLOSE</span><small id="intra-date">—</small></h2>
+      <div class="bb-body">
+        <ul class="bb-legend"><li><i style="background:#ffa028"></i>SPY</li><li><i style="background:#33ccff"></i>QQQ</li><li><i style="background:#e6e6e6"></i>DIA</li><li><i style="background:#ff66cc"></i>IWM</li><li><i style="background:#1d1d1d;height:10px"></i>Regular session</li></ul>
+        <div class="bb-chart" id="intraday"></div>
+      </div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>US EQUITY INDICES</span><small>ETF proxies</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>Open</th><th>High</th><th>Low</th><th>Volume</th></tr></thead><tbody id="idx-rows"></tbody></table></div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>S&amp;P SECTORS · % CHG</span><small>SPDR sector ETFs</small></h2>
+      <div class="bb-body"><div class="bb-heat" id="sector-heat"></div></div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>MEGA-CAP LEADERS</span><small></small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Volume</th></tr></thead><tbody id="mega-rows"></tbody></table></div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>TREASURY CURVE · DAILY YIELD MOVE</span><small>ETF-implied, bp</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi"><div><span>2s–10s proxy (7–10Y minus 1–3Y)</span><b id="slope">—</b></div></div>
+        <div class="bb-chart" style="min-height:180px" id="curve-chart"></div>
+        <div class="bb-tw"><table><thead><tr><th>ETF</th><th class="l">Maturity</th><th>Duration</th><th>Last</th><th>Price %</th><th>Implied Δyield (bp)</th></tr></thead><tbody id="curve-rows"></tbody></table></div>
+        <p class="bb-note">Alpaca stock data has no Treasury yields, so moves are inferred from Treasury ETF prices: Δyield ≈ −price % ÷ duration (approximate durations, editable in js/config.js).</p>
+      </div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>US DOLLAR &amp; FX</span><small>UUP tracks the Dollar Index futures</small></h2>
+      <div class="bb-body bb-tw">
+        <div class="bb-kpi"><div><span>Dollar Index proxy (UUP)</span><b><span id="dxy-last">—</span> <span id="dxy-chg">—</span></b></div></div>
+        <table><thead><tr><th>Ticker</th><th class="l">Currency</th><th>Last</th><th>Chg</th><th>%Chg</th><th class="l">USD</th></tr></thead><tbody id="fx-rows"></tbody></table>
+        <p class="bb-note">Currency ETFs hold the foreign currency, so FXE up means the dollar fell against the euro. The USD column states it from the dollar's side.</p>
+      </div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>MAJOR COMMODITIES</span><small>Futures-tracking ETFs</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Commodity</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th></tr></thead><tbody id="cmdty-rows"></tbody></table></div>
+    </section>
+  </div>
+
+  <details class="bb-about">
+    <summary>About the data</summary>
+    <p>All prices come from Alpaca's market-data API using your own API keys. Alpaca's stock data has no futures, index levels, ICE Dollar Index or Treasury yields, so: equity futures are represented by SPY, QQQ, DIA and IWM trading on the 24-hour overnight venue and in extended hours; the Dollar Index by UUP; commodities by ETFs that hold the front futures or metal; and Treasury yield moves by Treasury ETFs and their approximate durations.</p>
+    <p>The default quote feed is consolidated and delayed 15 minutes (free plan). With a paid Alpaca data plan, choose the real-time SIP feed in Settings.</p>
+  </details>
+  <footer class="bb-foot" id="foot">—</footer>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" id="settings-form">
+    <h2 class="bb-h"><span>SETTINGS</span></h2>
+    <div class="bb-form">
+      <label>API key ID<input name="keyId" autocomplete="off" spellcheck="false"></label>
+      <label>API secret key<input name="secret" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>Account<select name="env"><option value="paper">Paper</option><option value="live">Live</option></select></label>
+      <label>Quote feed<select name="feed"><option value="delayed_sip">Consolidated, 15-min delayed (free)</option><option value="iex">IEX real-time (free, partial volume)</option><option value="sip">SIP real-time (paid plan)</option></select></label>
+      <label>Intraday chart feed<select name="intradayFeed"><option value="iex">IEX real-time (free)</option><option value="sip">SIP (paid plan)</option></select></label>
+      <label>Auto-refresh (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5"></label>
+      <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
+      <p class="bb-note" id="conn-note"></p>
+      <p class="bb-note">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Read-only market data needs no trading permissions — paper-account keys work.</p>
+      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// Symbols, names and fixed assumptions. Edit freely.
+window.MM_CONFIG = {
+  groups: {
+    indices: ['SPY', 'QQQ', 'DIA', 'IWM', 'VIXY'],
+    sectors: ['XLK', 'XLC', 'XLY', 'XLF', 'XLI', 'XLV', 'XLE', 'XLB', 'XLP', 'XLU', 'XLRE'],
+    megacaps: ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'AVGO', 'TSLA'],
+    treasuries: ['SHY', 'IEI', 'IEF', 'TLH', 'TLT'],
+    fx: ['UUP', 'FXE', 'FXY', 'FXB', 'FXC', 'FXF'],
+    commodities: ['GLD', 'SLV', 'PPLT', 'CPER', 'USO', 'BNO', 'UNG', 'UGA', 'CORN', 'WEAT', 'DBA', 'DBC'],
+  },
+  openSymbols: ['SPY', 'QQQ', 'DIA', 'IWM'],
+  tape: ['SPY', 'QQQ', 'DIA', 'IWM', 'VIXY', 'UUP', 'TLT', 'GLD', 'USO', 'UNG', 'CPER'],
+  // Approximate effective durations (years) used to turn Treasury ETF price moves into yield moves.
+  treasuryBuckets: { SHY: ['1–3Y', 1.9], IEI: ['3–7Y', 4.3], IEF: ['7–10Y', 7.1], TLH: ['10–20Y', 11.6], TLT: ['20Y+', 16.0] },
+  lineColors: { SPY: '#ffa028', QQQ: '#33ccff', DIA: '#e6e6e6', IWM: '#ff66cc' },
+  names: {
+    SPY: 'S&P 500', QQQ: 'Nasdaq 100', DIA: 'Dow Jones 30', IWM: 'Russell 2000', VIXY: 'VIX short-term futures',
+    XLK: 'Technology', XLF: 'Financials', XLV: 'Health Care', XLY: 'Cons. Discretionary', XLC: 'Communication', XLI: 'Industrials',
+    XLP: 'Cons. Staples', XLE: 'Energy', XLU: 'Utilities', XLB: 'Materials', XLRE: 'Real Estate',
+    AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'Nvidia', AMZN: 'Amazon', GOOGL: 'Alphabet', META: 'Meta', TSLA: 'Tesla', AVGO: 'Broadcom',
+    SHY: '1–3Y Treasury', IEI: '3–7Y Treasury', IEF: '7–10Y Treasury', TLH: '10–20Y Treasury', TLT: '20Y+ Treasury',
+    UUP: 'US Dollar Index (long USD)', FXE: 'Euro', FXY: 'Japanese yen', FXB: 'British pound', FXC: 'Canadian dollar', FXF: 'Swiss franc',
+    GLD: 'Gold', SLV: 'Silver', PPLT: 'Platinum', CPER: 'Copper', USO: 'WTI crude', BNO: 'Brent crude', UNG: 'Natural gas', UGA: 'Gasoline',
+    DBA: 'Agriculture basket', CORN: 'Corn', WEAT: 'Wheat', DBC: 'Broad commodities',
+  },
+  defaults: { env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 60, mode: 'auto' },
+};
+</script>
+<script>
+// Alpaca REST access. Direct from the browser, or through the bundled local server (/proxy/...).
+window.MM_API = (() => {
+  const KEY = 'mm.settings.v1';
+  const settings = () => Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
+  const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
+  let proxyAvailable = null, proxyHasKeys = false;
+
+  async function detectProxy() {
+    if (location.protocol === 'file:') { proxyAvailable = false; return false; }
+    try {
+      const r = await fetch('proxy/health', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; return proxyAvailable; }
+    } catch (e) { /* not served by the bundled server */ }
+    proxyAvailable = false; return false;
+  }
+  const useProxy = () => { const s = settings(); return s.mode === 'proxy' || (s.mode === 'auto' && proxyAvailable); };
+  const hasCredentials = () => { const s = settings(); return (s.keyId && s.secret) || (useProxy() && proxyHasKeys); };
+
+  async function get(kind, path, params) {
+    const s = settings();
+    const qs = new URLSearchParams(params || {}).toString();
+    const base = useProxy()
+      ? (kind === 'data' ? 'proxy/data' : 'proxy/trade')
+      : (kind === 'data' ? 'https://data.alpaca.markets' : s.env === 'live' ? 'https://api.alpaca.markets' : 'https://paper-api.alpaca.markets');
+    const headers = { Accept: 'application/json' };
+    if (s.keyId && s.secret) { headers['APCA-API-KEY-ID'] = s.keyId; headers['APCA-API-SECRET-KEY'] = s.secret; }
+    if (useProxy()) headers['X-Alpaca-Env'] = s.env;
+    let r;
+    try { r = await fetch(`${base}${path}${qs ? '?' + qs : ''}`, { headers, cache: 'no-store' }); }
+    catch (e) {
+      throw new Error(useProxy() ? 'Local server unreachable.' : 'Network/CORS error calling Alpaca directly. Start the bundled local server (see README) or switch Connection to "Local server".');
+    }
+    const text = await r.text();
+    let body; try { body = JSON.parse(text); } catch (e) { body = { message: text }; }
+    if (!r.ok) throw new Error(`Alpaca ${r.status}: ${(body && (body.message || body.msg)) || r.statusText}`);
+    return body;
+  }
+
+  const snapshots = async (symbols, feed) => {
+    const b = await get('data', '/v2/stocks/snapshots', { symbols: symbols.join(','), feed });
+    return b && b.snapshots ? b.snapshots : b;
+  };
+  const clock = () => get('trade', '/v2/clock');
+  async function bars(symbols, feed, days) {
+    const start = new Date(Date.now() - days * 864e5).toISOString();
+    const out = {}; let token = null, pages = 0;
+    do {
+      const p = { symbols: symbols.join(','), timeframe: '15Min', start, limit: 10000, feed, sort: 'asc' };
+      if (token) p.page_token = token;
+      const b = await get('data', '/v2/stocks/bars', p);
+      Object.entries(b.bars || {}).forEach(([k, v]) => { (out[k] = out[k] || []).push(...v); });
+      token = b.next_page_token; pages++;
+    } while (token && pages < 5);
+    return out;
+  }
+  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; } };
+})();
+</script>
+<script>
+// Pure functions: Alpaca answers in, display rows out.
+window.MM_CALC = (() => {
+  const day = (t) => (t ? String(t).slice(0, 10) : null);
+  const r2 = (x) => Math.round(x * 100) / 100;
+
+  function flatten(snaps) {
+    return Object.keys(snaps || {}).sort().map((sym) => {
+      const s = snaps[sym] || {}, db = s.dailyBar || {}, pb = s.prevDailyBar || {}, mb = s.minuteBar || {};
+      return { symbol: sym, session_date: day(db.t), open: db.o ?? null, high: db.h ?? null, low: db.l ?? null, close: db.c ?? null,
+        volume: db.v ?? null, prev_date: day(pb.t), prev_close: pb.c ?? null, last_bar_time: mb.t ?? null, last_bar_close: mb.c ?? null };
+    });
+  }
+
+  function board(rows) {
+    const ok = (a, b) => a != null && b != null && b !== 0;
+    return rows.map((q) => Object.assign({}, q, {
+      last: q.close,
+      chg: ok(q.close, q.prev_close) ? r2(q.close - q.prev_close) : null,
+      chg_pct: ok(q.close, q.prev_close) ? r2((q.close / q.prev_close - 1) * 100) : null,
+    }));
+  }
+
+  function openings(eq, overnight, clock, symbols) {
+    const c = clock || {};
+    const off = /^[+-]\d\d:\d\d$/.test((c.next_open || '').slice(-6)) ? c.next_open.slice(-6) : '-05:00';
+    const nextDate = (c.next_open || '').slice(0, 10);
+    return symbols.map((sym) => {
+      const q = eq.find((r) => r.symbol === sym); if (!q) return null;
+      const o = overnight.find((r) => r.symbol === sym) || {};
+      const row = { symbol: sym, on24_px: o.last_bar_close ?? null, on24_time: o.last_bar_time ?? null };
+      if (c.is_open) {
+        Object.assign(row, { mode: 'live', session_date: q.session_date, prev_close: q.prev_close, open: q.open, high: q.high, low: q.low,
+          close: q.close, ref_close: q.prev_close, indicated: q.open, basis: 'Actual open', as_of: null });
+      } else {
+        const pre = q.session_date === nextDate;
+        const s = pre ? { date: q.prev_date, prev_close: null, open: null, high: null, low: null, close: q.prev_close }
+                      : { date: q.session_date, prev_close: q.prev_close, open: q.open, high: q.high, low: q.low, close: q.close };
+        const closeT = Date.parse(s.date + 'T16:00:00' + off);
+        const preStart = Date.parse(nextDate + 'T04:00:00' + off);
+        const best = [
+          { t: q.last_bar_time, px: q.last_bar_close, venue: 'ext' },
+          { t: o.last_bar_time, px: o.last_bar_close, venue: 'Overnight (24h venue)' },
+        ].filter((x) => x.t && x.px != null && Date.parse(x.t) > closeT).sort((a, b) => Date.parse(b.t) - Date.parse(a.t))[0];
+        Object.assign(row, { mode: 'closed', session_date: s.date, prev_close: s.prev_close, open: s.open, high: s.high, low: s.low,
+          close: s.close, ref_close: s.close, indicated: best ? best.px : s.close,
+          basis: !best ? 'No trades since close' : best.venue !== 'ext' ? best.venue : Date.parse(best.t) >= preStart ? 'Pre-market' : 'After-hours',
+          as_of: best ? best.t : null });
+      }
+      row.day_chg_pct = row.close != null && row.prev_close ? r2((row.close / row.prev_close - 1) * 100) : null;
+      row.gap = row.indicated != null && row.ref_close != null ? r2(row.indicated - row.ref_close) : null;
+      row.gap_pct = row.indicated != null && row.ref_close ? r2((row.indicated / row.ref_close - 1) * 100) : null;
+      return row;
+    }).filter(Boolean);
+  }
+
+  function curve(treasuries, buckets) {
+    return Object.keys(buckets).map((sym) => {
+      const q = treasuries.find((r) => r.symbol === sym);
+      if (!q || q.close == null || !q.prev_close) return null;
+      const pct = (q.close / q.prev_close - 1) * 100, dur = buckets[sym][1];
+      return { symbol: sym, bucket: buckets[sym][0], duration: dur, last: q.close, chg_pct: r2(pct), dy_bp: Math.round((-pct / dur) * 1000) / 10 };
+    }).filter(Boolean);
+  }
+
+  const etFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  function et(t) {
+    const p = Object.fromEntries(etFmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, min: (+p.hour % 24) * 60 + +p.minute };
+  }
+  function intraday(barsBySym) {
+    const rows = [];
+    Object.entries(barsBySym || {}).forEach(([sym, list]) => list.forEach((b) => rows.push(Object.assign({ symbol: sym, t: b.t, o: b.o, c: b.c }, et(b.t)))));
+    rows.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+    const reg = (r) => r.min >= 570 && r.min < 960;
+    const dates = [...new Set(rows.filter(reg).map((r) => r.date))].sort();
+    const d = dates[dates.length - 1], prev = dates[dates.length - 2];
+    if (!d) return { session: null, points: [] };
+    const points = [...new Set(rows.map((r) => r.symbol))].sort().flatMap((sym) => {
+      const mine = rows.filter((r) => r.symbol === sym);
+      const pr = mine.filter((r) => r.date === prev && reg(r)), tr = mine.filter((r) => r.date === d && reg(r));
+      const base = pr.length ? pr[pr.length - 1].c : tr.length ? tr[0].o : null;
+      return mine.filter((r) => r.date === d && r.min >= 240 && r.min < 1200)
+        .map((r) => ({ symbol: sym, minute: r.min, close: r.c, pct: base ? Math.round((r.c / base - 1) * 10000) / 100 : null }));
+    });
+    return { session: d, points };
+  }
+  return { flatten, board, openings, curve, intraday };
+})();
+</script>
+<script>
+(() => {
+  const C = window.MM_CONFIG, API = window.MM_API, K = window.MM_CALC;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) Object.assign(e, props); e.append(...kids); return e; };
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); return e; };
+
+  // ---------- formatting ----------
+  const bad = (v) => v == null || Number.isNaN(+v);
+  const nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fx = {
+    px: (v) => (bad(v) ? '—' : nf2.format(v)),
+    chg: (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + nf2.format(v)),
+    pct: (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(2) + '%'),
+    bp: (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(1)),
+    vol: (v) => { if (bad(v)) return '—'; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v); },
+    dir: (v) => (bad(v) || +v === 0 ? 'flat' : v > 0 ? 'up' : 'dn'),
+    time: (t) => (t ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(t)) : '—'),
+    date: (d) => (d ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d + 'T00:00:00Z')) : '—'),
+    hhmm: (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'),
+  };
+  const nice = (lo, hi, n) => { // nice ticks
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map((x) => x * mag).find((x) => x >= raw);
+    const a = Math.floor(lo / st) * st, b = Math.ceil(hi / st) * st, ticks = [];
+    for (let v = a; v <= b + st / 2; v += st) ticks.push(Math.round(v * 1e6) / 1e6);
+    return { lo: a, hi: b, ticks };
+  };
+
+  // ---------- state ----------
+  const state = { status: 'idle', errors: {}, data: {} };
+  const pick = (rows, syms) => syms.map((s) => rows.find((r) => r.symbol === s)).filter(Boolean);
+
+  function fill(tbody, rows, cols, failed) {
+    if (!rows) { tbody.replaceChildren(el('tr', null, el('td', { className: 'msg', colSpan: cols.length, textContent: failed ? 'Failed to load.' : 'Loading…' }))); return; }
+    tbody.replaceChildren(...rows.map((r) => el('tr', null, ...cols.map((c) => {
+      const td = el('td');
+      if (c.node) td.append(c.node(r)); else td.textContent = c.fmt ? c.fmt(r[c.f], r) : (r[c.f] ?? '—');
+      const k = typeof c.cls === 'function' ? c.cls(r) : c.cls; if (k) td.className = k;
+      return td;
+    }))));
+  }
+  const COL = {
+    sym: { f: 'symbol', cls: 'sym' }, name: { f: 'symbol', fmt: (v) => C.names[v] || '', cls: 'nm' },
+    last: { f: 'last', fmt: fx.px }, chg: { f: 'chg', fmt: fx.chg, cls: (r) => fx.dir(r.chg) }, pct: { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) },
+    open: { f: 'open', fmt: fx.px }, high: { f: 'high', fmt: fx.px }, low: { f: 'low', fmt: fx.px }, vol: { f: 'volume', fmt: fx.vol },
+  };
+
+  // ---------- render ----------
+  function render() {
+    const d = state.data, err = state.errors;
+    const board = d.board, clock = d.clock, ops = d.openings;
+    const live = clock && clock.is_open;
+
+    // header
+    if (clock) {
+      $('status').replaceChildren(el('span', { className: live ? 'open' : 'closed', textContent: live ? 'MARKET OPEN' : 'MARKET CLOSED' }),
+        document.createTextNode(live ? ' closes ' + fx.time(clock.next_close) + ' ET' : ' opens ' + fx.time(clock.next_open) + ' ET'));
+    }
+    const s = API.settings();
+    const feedName = { delayed_sip: 'Consolidated, 15-min delayed', iex: 'IEX real-time', sip: 'SIP real-time' }[s.feed] || s.feed;
+    $('meta').textContent = `${feedName} · ${API.useProxy() ? 'via local server' : 'direct'} · Times ET`;
+    $('oc-mode').textContent = live ? 'OPENING GAP' : 'INDICATED OPEN';
+
+    // errors
+    const msgs = [...new Set(Object.values(err).filter(Boolean))];
+    $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
+
+    // takeaway
+    const spy = ops && ops.find((r) => r.symbol === 'SPY');
+    if (spy) {
+      $('takeaway').replaceChildren('S&P 500 (SPY) last session ', el('span', { className: fx.dir(spy.day_chg_pct), textContent: fx.pct(spy.day_chg_pct) }),
+        ' to ' + fx.px(spy.close) + '; ' + (live ? 'opened ' : 'indicated open '), el('span', { className: fx.dir(spy.gap_pct), textContent: fx.pct(spy.gap_pct) }),
+        ' (' + (live ? 'vs prior close' : spy.basis + (spy.as_of ? ', ' + fx.time(spy.as_of) + ' ET' : '')) + ').');
+    }
+
+    // tape
+    if (board) $('tape').replaceChildren(...pick(board, C.tape).map((r) => el('div', { className: 'bb-tick' },
+      el('b', { textContent: r.symbol }), fx.px(r.last) + ' ', el('span', { className: fx.dir(r.chg_pct), textContent: fx.pct(r.chg_pct) }))));
+
+    // open/close
+    const rows = ops || null, max = Math.max(0.25, ...(ops || []).map((r) => Math.abs(r.gap_pct || 0)));
+    const bar = (r) => {
+      const g = el('i', { className: 'gapbar' }), v = r.gap_pct || 0;
+      g.style.width = Math.round((Math.abs(v) / max) * 60) + 'px'; g.style.background = v >= 0 ? '#3fe36b' : '#ff4d4d';
+      const L = el('span'), R = el('span'); (v >= 0 ? R : L).append(g);
+      return el('span', { className: 'gapwrap' }, L, R);
+    };
+    fill($('oc-rows'), rows, [
+      COL.sym, COL.name, { f: 'session_date', fmt: fx.date },
+      { f: 'prev_close', fmt: fx.px }, { f: 'open', fmt: fx.px }, { f: 'high', fmt: fx.px }, { f: 'low', fmt: fx.px }, { f: 'close', fmt: fx.px },
+      { f: 'day_chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.day_chg_pct) },
+      { f: 'on24_px', fmt: (v, r) => fx.px(v) + (r.on24_time ? ' · ' + fx.time(r.on24_time) : ''), cls: 'nm' },
+      { f: 'indicated', fmt: fx.px, cls: (r) => fx.dir(r.gap) }, { f: 'gap', fmt: fx.chg, cls: (r) => fx.dir(r.gap) },
+      { f: 'gap_pct', fmt: fx.pct, cls: (r) => fx.dir(r.gap_pct) }, { node: bar, cls: 'l' },
+      { f: 'basis', cls: 'l' }, { f: 'as_of', fmt: (v) => (v ? fx.time(v) : '—') },
+    ], err.eq || err.clock);
+
+    // board tables
+    const sub = (syms) => (board ? pick(board, syms) : null);
+    fill($('idx-rows'), sub(C.groups.indices), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.open, COL.high, COL.low, COL.vol], err.eq);
+    fill($('mega-rows'), sub(C.groups.megacaps), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.vol], err.eq);
+    fill($('cmdty-rows'), sub(C.groups.commodities), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low], err.eq);
+    fill($('fx-rows'), sub(C.groups.fx), [COL.sym, COL.name, COL.last, COL.chg, COL.pct,
+      { f: 'chg_pct', fmt: (v, r) => (!v ? '—' : (r.symbol === 'UUP') === (v > 0) ? 'USD stronger' : 'USD weaker'),
+        cls: (r) => 'l ' + (!r.chg_pct ? 'flat' : (r.symbol === 'UUP') === (r.chg_pct > 0) ? 'up' : 'dn') }], err.eq);
+    const uup = board && board.find((r) => r.symbol === 'UUP');
+    $('dxy-last').textContent = uup ? fx.px(uup.last) : '—';
+    $('dxy-chg').textContent = uup ? fx.pct(uup.chg_pct) : '—'; $('dxy-chg').className = uup ? fx.dir(uup.chg_pct) : '';
+
+    // sectors heatmap
+    if (board) {
+      const secs = pick(board, C.groups.sectors).sort((a, b) => (b.chg_pct ?? -99) - (a.chg_pct ?? -99));
+      const mix = (v) => { if (v == null) return '#222'; const t = Math.min(1, Math.abs(v) / 2), to = v >= 0 ? [15, 138, 53] : [179, 38, 30];
+        return `rgb(${to.map((c) => Math.round(26 + (c - 26) * t)).join(',')})`; };
+      $('sector-heat').replaceChildren(...secs.map((r) => { const d2 = el('div', { className: 'bb-cell' },
+        el('span', { className: 's', textContent: r.symbol + ' ' + fx.pct(r.chg_pct) }), el('span', { className: 'n', textContent: C.names[r.symbol] }));
+        d2.style.background = mix(r.chg_pct); return d2; }));
+    }
+
+    // curve
+    const cv = d.curve;
+    fill($('curve-rows'), cv || null, [COL.sym, { f: 'bucket', cls: 'l' }, { f: 'duration', fmt: (v) => v.toFixed(1) }, COL.last,
+      { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'dy_bp', fmt: fx.bp, cls: (r) => fx.dir(r.dy_bp) }], err.eq);
+    const ief = cv && cv.find((r) => r.symbol === 'IEF'), shy = cv && cv.find((r) => r.symbol === 'SHY');
+    const slope = ief && shy ? Math.round((ief.dy_bp - shy.dy_bp) * 10) / 10 : null;
+    $('slope').textContent = slope == null ? '—' : fx.bp(slope) + ' bp'; $('slope').className = fx.dir(slope);
+    drawCurve($('curve-chart'), cv);
+    drawIntraday($('intraday'), d.intraday, err.bars);
+
+    $('foot').textContent = state.updated ? 'Last updated ' + state.updated.toLocaleTimeString() + (API.settings().refreshSec > 0 ? ` · auto-refresh every ${API.settings().refreshSec}s` : '') : '—';
+  }
+
+  function drawCurve(box, data) {
+    if (!data || !data.length) { box.textContent = '—'; return; }
+    const W = box.clientWidth || 400, H = 170, m = { t: 16, r: 10, b: 22, l: 36 };
+    const ext = Math.max(1, ...data.map((d) => Math.abs(d.dy_bp))) * 1.2, sc = nice(-ext, ext, 5);
+    const y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
+    const bw = (W - m.l - m.r) / data.length, x = (i) => m.l + i * bw + bw * 0.175;
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Implied daily change in Treasury yield by maturity, basis points' });
+    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' }));
+      const tx = svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }); tx.textContent = t; svg.append(tx); });
+    data.forEach((d, i) => {
+      svg.append(svgEl('rect', { x: x(i), width: bw * 0.65, y: y(Math.max(0, d.dy_bp)), height: Math.abs(y(d.dy_bp) - y(0)), fill: d.dy_bp >= 0 ? '#3fe36b' : '#ff4d4d' }));
+      const lv = svgEl('text', { x: x(i) + bw * 0.325, y: d.dy_bp >= 0 ? y(d.dy_bp) - 3 : y(d.dy_bp) + 11, 'text-anchor': 'middle', style: 'fill:#e8e8e8' }); lv.textContent = fx.bp(d.dy_bp); svg.append(lv);
+      const lb = svgEl('text', { x: x(i) + bw * 0.325, y: H - 6, 'text-anchor': 'middle' }); lb.textContent = d.bucket; svg.append(lb);
+    });
+    box.replaceChildren(svg);
+  }
+
+  function drawIntraday(box, data, failed) {
+    $('intra-date').textContent = data && data.session ? fx.date(data.session) + ' · ' + API.settings().intradayFeed.toUpperCase() : '—';
+    if (!data || !data.points.length) { box.textContent = failed ? 'Failed to load.' : '—'; return; }
+    const pts = data.points.filter((p) => p.pct != null);
+    const W = box.clientWidth || 400, H = 240, m = { t: 8, r: 12, b: 22, l: 44 };
+    const sc = nice(Math.min(0, ...pts.map((p) => p.pct)), Math.max(0, ...pts.map((p) => p.pct)), 6);
+    const x = (v) => m.l + (v - 240) / 960 * (W - m.l - m.r), y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Intraday % change from prior close for SPY, QQQ, DIA and IWM' });
+    svg.append(svgEl('rect', { x: x(570), width: x(960) - x(570), y: m.t, height: H - m.t - m.b, fill: '#1d1d1d' }));
+    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' }));
+      const tx = svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }); tx.textContent = t + '%'; svg.append(tx); });
+    for (let v = 240; v <= 1200; v += W < 420 ? 240 : 120) { const tx = svgEl('text', { x: x(v), y: H - 6, 'text-anchor': v >= 1200 ? 'end' : 'middle' }); tx.textContent = fx.hhmm(v); svg.append(tx); }
+    const bySym = {}; pts.forEach((p) => (bySym[p.symbol] = bySym[p.symbol] || []).push(p));
+    Object.entries(bySym).forEach(([sym, list]) => svg.append(svgEl('path', { fill: 'none', 'stroke-width': 1.5, stroke: C.lineColors[sym] || '#888',
+      d: list.map((p, i) => (i ? 'L' : 'M') + x(p.minute).toFixed(1) + ',' + y(p.pct).toFixed(1)).join('') })));
+    const cross = svgEl('line', { y1: m.t, y2: H - m.b, stroke: '#888', 'stroke-dasharray': '2,2', visibility: 'hidden' }); svg.append(cross);
+    const tip = el('div', { className: 'bb-tip', hidden: true });
+    const mins = [...new Set(pts.map((p) => p.minute))].sort((a, b) => a - b);
+    svg.addEventListener('pointermove', (ev) => {
+      const r = svg.getBoundingClientRect(), mv = 240 + ((ev.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * 960;
+      const near = mins.reduce((a, b) => (Math.abs(b - mv) < Math.abs(a - mv) ? b : a), mins[0]);
+      cross.setAttribute('x1', x(near)); cross.setAttribute('x2', x(near)); cross.setAttribute('visibility', 'visible');
+      tip.replaceChildren(el('div', { textContent: fx.hhmm(near) + ' ET' }), ...pts.filter((p) => p.minute === near).map((p) => {
+        const e = el('div', { textContent: `${p.symbol} ${fx.px(p.close)}  ${fx.pct(p.pct)}` }); e.style.color = C.lineColors[p.symbol]; return e; }));
+      tip.hidden = false; tip.style.left = Math.min(x(near) / W * box.clientWidth + 10, box.clientWidth - 160) + 'px'; tip.style.top = '8px';
+    });
+    svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); });
+    box.replaceChildren(svg, tip);
+  }
+
+  // ---------- data ----------
+  let busy = false, timer = null;
+  async function refresh() {
+    if (busy) return;
+    if (!API.hasCredentials()) { $('error').hidden = false; $('error').textContent = 'Add your Alpaca API keys in SETTINGS to load market data.'; openSettings(); return; }
+    busy = true; $('btn-refresh').classList.add('spin');
+    const s = API.settings(), g = C.groups;
+    const eqSyms = [...new Set(Object.values(g).flat())];
+    const job = async (k, fn) => { try { const v = await fn(); state.errors[k] = null; return v; } catch (e) { state.errors[k] = e.message; return undefined; } };
+    const [snaps, over, clock, bars] = await Promise.all([
+      job('eq', () => API.snapshots(eqSyms, s.feed)),
+      job('overnight', () => API.snapshots(C.openSymbols, 'overnight')),
+      job('clock', () => API.clock()),
+      job('bars', () => API.bars(C.openSymbols, s.intradayFeed, 5)),
+    ]);
+    if (state.errors.overnight) state.errors.overnight = null; // optional: plan may not include the overnight feed
+    if (clock) state.data.clock = clock;
+    if (snaps) {
+      const flat = K.flatten(snaps);
+      state.data.flat = flat;
+      state.data.board = K.board(flat);
+      state.data.curve = K.curve(flat, C.treasuryBuckets);
+    }
+    if (over) state.data.overnight = K.flatten(over);
+    if (state.data.flat && state.data.clock) state.data.openings = K.openings(state.data.flat, state.data.overnight || [], state.data.clock, C.openSymbols);
+    if (bars) state.data.intraday = K.intraday(bars);
+    state.updated = new Date();
+    busy = false; $('btn-refresh').classList.remove('spin');
+    render();
+  }
+  function schedule() {
+    clearInterval(timer);
+    const sec = +API.settings().refreshSec;
+    if (sec > 0) timer = setInterval(() => { if (!document.hidden) refresh(); }, Math.max(15, sec) * 1000);
+  }
+
+  // ---------- settings ----------
+  const dlg = $('settings'), form = $('settings-form');
+  function openSettings() {
+    const s = API.settings();
+    ['keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'].forEach((k) => { form.elements[k].value = s[k] ?? ''; });
+    $('conn-note').textContent = API.proxyAvailable
+      ? 'Local server detected' + (API.proxyHasKeys ? ' — it holds API keys, so keys here are optional.' : '.')
+      : location.protocol === 'file:' ? 'Opened as a file: direct connection only. If data fails to load, run the local server (see README).' : 'No local server detected: direct connection.';
+    if (!dlg.open) dlg.showModal();
+  }
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue === 'clear') { const s = API.settings(); delete s.keyId; delete s.secret; API.save(s); return; }
+    if (dlg.returnValue !== 'save') return;
+    const s = API.settings();
+    ['keyId', 'secret', 'env', 'feed', 'intradayFeed', 'mode'].forEach((k) => { s[k] = form.elements[k].value.trim(); });
+    s.refreshSec = Math.max(0, +form.elements.refreshSec.value || 0);
+    API.save(s); schedule(); refresh();
+  });
+  $('btn-settings').addEventListener('click', openSettings);
+  $('btn-refresh').addEventListener('click', refresh);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.updated && Date.now() - state.updated > 30000) refresh(); });
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  render();
+  API.detectProxy().then(() => { schedule(); refresh(); });
+})();
+</script>
+</body>
+</html>

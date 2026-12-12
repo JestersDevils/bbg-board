@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>US Markets Monitor</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="bb">
+  <header class="bb-top">
+    <h1 class="bb-title">US MARKETS MONITOR</h1>
+    <span class="bb-status" id="status">—</span>
+    <span class="bb-meta" id="meta">Times ET</span>
+    <span class="bb-actions">
+      <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
+      <button id="btn-settings" title="Settings">⚙ SETTINGS</button>
+    </span>
+  </header>
+  <div class="bb-error" id="error" hidden></div>
+  <p class="bb-take" id="takeaway">—</p>
+  <div class="bb-tape" id="tape"></div>
+
+  <div class="bb-grid">
+    <section class="bb-panel wide">
+      <h2 class="bb-h"><span>OPEN / CLOSE · <span id="oc-mode">INDICATED OPEN</span></span><small>Index ETFs · futures proxy = 24h-venue &amp; extended-hours trading</small></h2>
+      <div class="bb-body bb-tw">
+        <table><thead><tr>
+          <th>Ticker</th><th class="l">Index</th><th>Session</th><th>Prev close</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Day %</th>
+          <th>24h last</th><th>Indicated open</th><th>Gap</th><th>Gap %</th><th class="l">Gap</th><th class="l">Basis</th><th>As of</th>
+        </tr></thead><tbody id="oc-rows"></tbody></table>
+      </div>
+      <p class="bb-note">When the market is closed, the indicated open is the latest trade after the 4pm close (after-hours, the 24-hour overnight venue, or pre-market) compared with that close. Once the market opens it shows the actual open versus the prior close.</p>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>INTRADAY · % FROM PRIOR CLOSE</span><small id="intra-date">—</small></h2>
+      <div class="bb-body">
+        <ul class="bb-legend"><li><i style="background:#ffa028"></i>SPY</li><li><i style="background:#33ccff"></i>QQQ</li><li><i style="background:#e6e6e6"></i>DIA</li><li><i style="background:#ff66cc"></i>IWM</li><li><i style="background:#1d1d1d;height:10px"></i>Regular session</li></ul>
+        <div class="bb-chart" id="intraday"></div>
+      </div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>US EQUITY INDICES</span><small>ETF proxies</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>Open</th><th>High</th><th>Low</th><th>Volume</th></tr></thead><tbody id="idx-rows"></tbody></table></div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>S&amp;P SECTORS · % CHG</span><small>SPDR sector ETFs</small></h2>
+      <div class="bb-body"><div class="bb-heat" id="sector-heat"></div></div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>MEGA-CAP LEADERS</span><small></small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Volume</th></tr></thead><tbody id="mega-rows"></tbody></table></div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>TREASURY CURVE · DAILY YIELD MOVE</span><small>ETF-implied, bp</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi"><div><span>2s–10s proxy (7–10Y minus 1–3Y)</span><b id="slope">—</b></div></div>
+        <div class="bb-chart" style="min-height:180px" id="curve-chart"></div>
+        <div class="bb-tw"><table><thead><tr><th>ETF</th><th class="l">Maturity</th><th>Duration</th><th>Last</th><th>Price %</th><th>Implied Δyield (bp)</th></tr></thead><tbody id="curve-rows"></tbody></table></div>
+        <p class="bb-note">Alpaca stock data has no Treasury yields, so moves are inferred from Treasury ETF prices: Δyield ≈ −price % ÷ duration (approximate durations, editable in js/config.js).</p>
+      </div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>US DOLLAR &amp; FX</span><small>UUP tracks the Dollar Index futures</small></h2>
+      <div class="bb-body bb-tw">
+        <div class="bb-kpi"><div><span>Dollar Index proxy (UUP)</span><b><span id="dxy-last">—</span> <span id="dxy-chg">—</span></b></div></div>
+        <table><thead><tr><th>Ticker</th><th class="l">Currency</th><th>Last</th><th>Chg</th><th>%Chg</th><th class="l">USD</th></tr></thead><tbody id="fx-rows"></tbody></table>
+        <p class="bb-note">Currency ETFs hold the foreign currency, so FXE up means the dollar fell against the euro. The USD column states it from the dollar's side.</p>
+      </div>
+    </section>
+
+    <section class="bb-panel">
+      <h2 class="bb-h"><span>MAJOR COMMODITIES</span><small>Futures-tracking ETFs</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Commodity</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th></tr></thead><tbody id="cmdty-rows"></tbody></table></div>
+    </section>
+  </div>
+
+  <details class="bb-about">
+    <summary>About the data</summary>
+    <p>All prices come from Alpaca's market-data API using your own API keys. Alpaca's stock data has no futures, index levels, ICE Dollar Index or Treasury yields, so: equity futures are represented by SPY, QQQ, DIA and IWM trading on the 24-hour overnight venue and in extended hours; the Dollar Index by UUP; commodities by ETFs that hold the front futures or metal; and Treasury yield moves by Treasury ETFs and their approximate durations.</p>
+    <p>The default quote feed is consolidated and delayed 15 minutes (free plan). With a paid Alpaca data plan, choose the real-time SIP feed in Settings.</p>
+  </details>
+  <footer class="bb-foot" id="foot">—</footer>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" id="settings-form">
+    <h2 class="bb-h"><span>SETTINGS</span></h2>
+    <div class="bb-form">
+      <label>API key ID<input name="keyId" autocomplete="off" spellcheck="false"></label>
+      <label>API secret key<input name="secret" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>Account<select name="env"><option value="paper">Paper</option><option value="live">Live</option></select></label>
+      <label>Quote feed<select name="feed"><option value="delayed_sip">Consolidated, 15-min delayed (free)</option><option value="iex">IEX real-time (free, partial volume)</option><option value="sip">SIP real-time (paid plan)</option></select></label>
+      <label>Intraday chart feed<select name="intradayFeed"><option value="iex">IEX real-time (free)</option><option value="sip">SIP (paid plan)</option></select></label>
+      <label>Auto-refresh (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5"></label>
+      <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
+      <p class="bb-note" id="conn-note"></p>
+      <p class="bb-note">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Read-only market data needs no trading permissions — paper-account keys work.</p>
+      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>
+    </div>
+  </form>
+</dialog>
+
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
