@@ -2,7 +2,7 @@
 
 A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: Windows, Mac, Linux, iPhone/iPad, Android, Chromebook. It can also be installed as an app (PWA).
 
-**Panels:** US equity indices · S&P sectors heatmap · mega-caps · open/close with **indicated open** (futures proxy) · intraday chart · Treasury curve move · Dollar Index & FX · major commodities. Auto-refreshes every 60 seconds (adjustable).
+**Panels:** US equity indices · S&P sectors heatmap · mega-caps · open/close with **indicated open** (futures proxy) · intraday chart · Treasury curve move · Dollar Index & FX · major commodities. Auto-refreshes every 5 minutes by default (Settings → Refresh data every …).
 
 ## Data sources
 
@@ -45,6 +45,7 @@ Sign up at https://alpaca.markets. A paper-trading account is enough. Create API
 | Setting | Notes |
 |---|---|
 | Data source | Free snapshot (default) or Alpaca |
+| Refresh data every | Seconds between refreshes; default 300 (5 min), 0 = off, minimum 15 |
 | Quote feed | *Consolidated, 15-min delayed* (free, default) · *IEX real-time* (free, IEX volume only) · *SIP real-time* (paid Alpaca data plan) |
 | Intraday chart feed | IEX (free) or SIP (paid) |
 | Account | Paper or Live: only the market clock uses this |

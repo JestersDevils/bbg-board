@@ -89,3 +89,5 @@ dialog button.primary { background:#ffa028; color:#000; }
 .bb-news .m b { color:var(--bb-amber); font-weight:400; }
 .bb-news .sum { color:var(--bb-dim); font-size:11px; display:block; margin-top:2px; }
 .sent { font-size:10px; padding:0 4px; margin-left:6px; border:1px solid currentColor; }
+.bb-presets { display:flex; gap:4px; flex-wrap:wrap; margin-top:-4px; }
+.bb-presets button { padding:2px 8px; font-size:11px; }

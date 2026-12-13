@@ -100,6 +100,8 @@ dialog button.primary { background:#ffa028; color:#000; }
 .bb-news .m b { color:var(--bb-amber); font-weight:400; }
 .bb-news .sum { color:var(--bb-dim); font-size:11px; display:block; margin-top:2px; }
 .sent { font-size:10px; padding:0 4px; margin-left:6px; border:1px solid currentColor; }
+.bb-presets { display:flex; gap:4px; flex-wrap:wrap; margin-top:-4px; }
+.bb-presets button { padding:2px 8px; font-size:11px; }
 </style>
 </head>
 <body>
@@ -236,7 +238,10 @@ dialog button.primary { background:#ffa028; color:#000; }
       <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
       <p class="bb-note" id="conn-note"></p>
       </div>
-      <label>Auto-refresh (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5"></label>
+      <label>Refresh data every (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5" list="refresh-presets" inputmode="numeric"></label>
+      <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min (default)</option><option value="600">10 min</option><option value="900">15 min</option><option value="0">Off</option></datalist>
+      <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="0">Off</button></div>
+      <p class="bb-note">Minimum 15 s. The free snapshot itself is rebuilt on GitHub about every 10 min, so refreshing more often only picks up a new snapshot sooner.</p>
 
       <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
       <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" class="alpaca-only" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>
@@ -273,14 +278,18 @@ window.MM_CONFIG = {
     GLD: 'Gold', SLV: 'Silver', PPLT: 'Platinum', CPER: 'Copper', USO: 'WTI crude', BNO: 'Brent crude', UNG: 'Natural gas', UGA: 'Gasoline',
     DBA: 'Agriculture basket', CORN: 'Corn', WEAT: 'Wheat', DBC: 'Broad commodities',
   },
-  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 60, mode: 'auto' },
+  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 300, mode: 'auto' },
 };
 </script>
 <script>
 // Alpaca REST access. Direct from the browser, or through the bundled local server (/proxy/...).
 window.MM_API = (() => {
   const KEY = 'mm.settings.v1';
-  const settings = () => Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
+  const settings = () => {
+    const s = Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
+    if (!s.refreshV2) { if (+s.refreshSec === 60) s.refreshSec = MM_CONFIG.defaults.refreshSec; s.refreshV2 = true; } // old 60 s default → 5 min
+    return s;
+  };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
   let proxyAvailable = null, proxyHasKeys = false;
 
@@ -638,7 +647,7 @@ window.MM_SNAPSHOT = {
     renderCurve(m);
     renderIntraday(m.intraday);
     renderEvents(m.calendar ? m : state.extras || {});
-    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${s.refreshSec}s` : '') +
+    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
   }
 
@@ -833,6 +842,8 @@ window.MM_SNAPSHOT = {
   const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'];
   const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
   form.elements.provider.addEventListener('change', syncForm);
+  $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) form.elements.refreshSec.value = b.dataset.s; });
+  const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
   function openSettings() {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });

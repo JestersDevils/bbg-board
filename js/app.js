@@ -128,7 +128,7 @@
     renderCurve(m);
     renderIntraday(m.intraday);
     renderEvents(m.calendar ? m : state.extras || {});
-    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${s.refreshSec}s` : '') +
+    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
   }
 
@@ -323,6 +323,8 @@
   const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'];
   const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
   form.elements.provider.addEventListener('change', syncForm);
+  $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) form.elements.refreshSec.value = b.dataset.s; });
+  const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
   function openSettings() {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });

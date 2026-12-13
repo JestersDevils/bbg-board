@@ -26,5 +26,5 @@ window.MM_CONFIG = {
     GLD: 'Gold', SLV: 'Silver', PPLT: 'Platinum', CPER: 'Copper', USO: 'WTI crude', BNO: 'Brent crude', UNG: 'Natural gas', UGA: 'Gasoline',
     DBA: 'Agriculture basket', CORN: 'Corn', WEAT: 'Wheat', DBC: 'Broad commodities',
   },
-  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 60, mode: 'auto' },
+  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 300, mode: 'auto' },
 };

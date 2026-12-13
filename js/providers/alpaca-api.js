@@ -1,7 +1,11 @@
 // Alpaca REST access. Direct from the browser, or through the bundled local server (/proxy/...).
 window.MM_API = (() => {
   const KEY = 'mm.settings.v1';
-  const settings = () => Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
+  const settings = () => {
+    const s = Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
+    if (!s.refreshV2) { if (+s.refreshSec === 60) s.refreshSec = MM_CONFIG.defaults.refreshSec; s.refreshV2 = true; } // old 60 s default → 5 min
+    return s;
+  };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
   let proxyAvailable = null, proxyHasKeys = false;
 

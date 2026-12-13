@@ -146,7 +146,10 @@
       <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
       <p class="bb-note" id="conn-note"></p>
       </div>
-      <label>Auto-refresh (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5"></label>
+      <label>Refresh data every (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5" list="refresh-presets" inputmode="numeric"></label>
+      <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min (default)</option><option value="600">10 min</option><option value="900">15 min</option><option value="0">Off</option></datalist>
+      <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="0">Off</button></div>
+      <p class="bb-note">Minimum 15 s. The free snapshot itself is rebuilt on GitHub about every 10 min, so refreshing more often only picks up a new snapshot sooner.</p>
 
       <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
       <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" class="alpaca-only" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>

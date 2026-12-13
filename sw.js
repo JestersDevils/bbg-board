@@ -1,5 +1,5 @@
 // Caches the app shell so it opens offline / instantly. Market data is never cached.
-const CACHE = 'mm-shell-v4';
+const CACHE = 'mm-shell-v5';
 const SHELL = ['./', './index.html', './css/style.css', './js/config.js', './js/providers/alpaca-api.js', './js/providers/alpaca-calc.js', './js/providers/alpaca.js', './js/providers/snapshot.js', './js/app.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
