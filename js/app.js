@@ -182,7 +182,7 @@
   let busy = false, timer = null;
   async function refresh() {
     if (busy) return;
-    if (!API.hasCredentials()) { $('error').hidden = false; $('error').textContent = 'Add your Alpaca API keys in SETTINGS to load market data.'; openSettings(); return; }
+    if (!API.hasCredentials()) { $('error').hidden = false; $('error').textContent = 'Welcome! Tap ⚙ SETTINGS and paste your Alpaca API key ID and secret to load market data. Free paper-trading keys work: alpaca.markets → API Keys.'; openSettings(); return; }
     busy = true; $('btn-refresh').classList.add('spin');
     const s = API.settings(), g = C.groups;
     const eqSyms = [...new Set(Object.values(g).flat())];

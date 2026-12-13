@@ -6,7 +6,7 @@ window.MM_API = (() => {
   let proxyAvailable = null, proxyHasKeys = false;
 
   async function detectProxy() {
-    if (location.protocol === 'file:') { proxyAvailable = false; return false; }
+    if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
       if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; return proxyAvailable; }
@@ -32,7 +32,16 @@ window.MM_API = (() => {
     }
     const text = await r.text();
     let body; try { body = JSON.parse(text); } catch (e) { body = { message: text }; }
-    if (!r.ok) throw new Error(`Alpaca ${r.status}: ${(body && (body.message || body.msg)) || r.statusText}`);
+    if (!r.ok) {
+      const what = kind === 'data' ? 'market data' : 'market clock';
+      const detail = body && typeof body.message === 'string' && !/^\s*</.test(body.message) ? body.message : r.statusText;
+      const err = new Error(
+        r.status === 401 ? `Alpaca rejected your API keys (401) for ${what}. Check the key ID and secret in SETTINGS (no spaces), and that the keys haven't been regenerated.`
+        : r.status === 403 ? `Alpaca refused ${what} (403): ${detail || 'your data plan may not include this feed'}. Try a different Quote feed in SETTINGS.`
+        : r.status === 429 ? 'Alpaca rate limit reached (429). Increase the auto-refresh interval in SETTINGS.'
+        : `Alpaca error ${r.status} for ${what}: ${detail}`);
+      err.status = r.status; throw err;
+    }
     return body;
   }
 
@@ -40,7 +49,16 @@ window.MM_API = (() => {
     const b = await get('data', '/v2/stocks/snapshots', { symbols: symbols.join(','), feed });
     return b && b.snapshots ? b.snapshots : b;
   };
-  const clock = () => get('trade', '/v2/clock');
+  async function clock() {
+    try { return await get('trade', '/v2/clock'); }
+    catch (e) {
+      if (e.status !== 401 && e.status !== 403) throw e;
+      const s = settings(), other = s.env === 'live' ? 'paper' : 'live';
+      save(Object.assign(s, { env: other }));               // try the other account type once
+      try { const c = await get('trade', '/v2/clock'); return c; }
+      catch (e2) { save(Object.assign(settings(), { env: s.env })); throw e; }
+    }
+  }
   async function bars(symbols, feed, days) {
     const start = new Date(Date.now() - days * 864e5).toISOString();
     const out = {}; let token = null, pages = 0;
