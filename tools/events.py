@@ -151,7 +151,7 @@ def nasdaq_day(day):
     """Nasdaq economic calendar for one date: actual, consensus and previous per release (times are GMT)."""
     req = urllib.request.Request(f'https://api.nasdaq.com/api/calendar/economicevents?date={day}',
                                  headers=dict(UA, Accept='application/json'))
-    with urllib.request.urlopen(req, timeout=20) as r: j = json.loads(r.read().decode('utf-8', 'replace'))
+    with urllib.request.urlopen(req, timeout=8) as r: j = json.loads(r.read().decode('utf-8', 'replace'))
     rows = ((j.get('data') or {}).get('rows')) or []
     out = []
     for r in rows:
@@ -233,8 +233,10 @@ def build_calendar(now, errors):
     nq, et_now = [], now.tz_convert('America/New_York').normalize()
     for i in range(-1, 8):
         day = (et_now + pd.Timedelta(days=i)).date().isoformat()
-        data, _ = cached('nasdaq_' + day, 0.15 if i <= 0 else 6, lambda d=day: nasdaq_day(d), errors, retry_hours=0.5)
+        n_err = len(errors)
+        data, _ = cached('nasdaq_' + day, 0.15 if i <= 0 else 6, lambda d=day: nasdaq_day(d), errors, retry_hours=6)
         nq += data or []
+        if len(errors) > n_err: break          # source down or refusing automated clients: don't hammer it
     have = {(e.get('country'), pd.Timestamp(e['time']).tz_convert('America/New_York').date()) for e in events if e.get('kind') in (None, 'econ') and e.get('time')}
     events = merge_actuals(events, nq)
     for r in nq:   # US releases on days no other source covers (e.g. beyond the Forex Factory week)
@@ -253,7 +255,7 @@ def build_calendar(now, errors):
         seen.add(k); e['time'] = t.isoformat(); keep.append(e)
     keep.sort(key=lambda e: e['time'])
     return {'from': start.isoformat(), 'to': end.isoformat(), 'events': keep,
-            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the Nasdaq economic calendar and the Fed FOMC calendar. Actual results and consensus for released data: Nasdaq economic calendar. Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
+            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the Nasdaq economic calendar and the Fed FOMC calendar. Actuals for released data: Nasdaq economic calendar when reachable, else official series via Alpha Vantage (CPI, payrolls, unemployment, GDP); compared with the forecast. Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
 
 # ---------------- latest US data (Alpha Vantage) ----------------
 def indicators():
@@ -329,9 +331,43 @@ def build_news(errors):
     keep.sort(key=lambda n: n.get('time') or '', reverse=True)
     return keep[:120]
 
+# Calendar titles (Forex Factory / Nasdaq wording) -> Alpha Vantage indicator name, value format
+AV_MATCH = [(r'^(?:cpi y/y|consumer price index \(yoy\)|cpi \(yoy\))', 'CPI inflation (YoY)', lambda v: f'{v:.1f}%'),
+            (r'^unemployment rate', 'Unemployment rate', lambda v: f'{v:.1f}%'),
+            (r'non-?farm (?:employment change|payrolls)$|^nonfarm payrolls', 'Nonfarm payrolls (change)', lambda v: f'{v:.0f}K'),
+            (r'^(?:advance |prelim |final )?gdp q/q|^gdp \(qoq\)|^gdp growth rate', 'Real GDP (QoQ, annualized)', lambda v: f'{v:.1f}%')]
+
+def _released_since(events, now, saved):
+    """True if a release the indicators cover has come out since the indicator cache was saved."""
+    for e in events:
+        if e.get('country') != 'USD' or e.get('actual'): continue
+        t = pd.Timestamp(e['time'])
+        if t <= now - pd.Timedelta(minutes=60) and (saved is None or t.timestamp() > saved) and any(re.search(p, e['title'], re.I) for p, _, _ in AV_MATCH): return True
+    return False
+
+def av_actuals(events, items, now):
+    """Fill actual for released US events from the official series (only when the series' latest
+    observation is the period that release reports: <=55 days before a monthly release, <=190 for GDP estimates)."""
+    by = {i['name']: i for i in items or []}
+    for e in events:
+        if e.get('country') != 'USD' or e.get('actual') or pd.Timestamp(e['time']) > now: continue
+        for pat, name, fmt in AV_MATCH:
+            it = by.get(name)
+            if it and re.search(pat, e['title'], re.I):
+                lag = (pd.Timestamp(e['time']).tz_convert(None) - pd.Timestamp(it['date'])).days
+                if 0 < lag <= (190 if 'GDP' in name else 55):
+                    e['actual'] = fmt(it['value']); e['actual_src'] = 'Alpha Vantage (official series)'; add_surprise(e)
+                break
+
 def build_all(now, errors):
     out = {'calendar': build_calendar(now, errors), 'news': build_news(errors)}
-    data, saved = cached('av_indicators', 24, indicators, errors)
+    ttl = 24
+    try:
+        old = json.load(open(os.path.join(CACHE, 'av_indicators.json')))
+        if old.get('saved') and _released_since(out['calendar']['events'], now, old['saved']): ttl = 0
+    except Exception: pass
+    data, saved = cached('av_indicators', ttl, indicators, errors)
+    av_actuals(out['calendar']['events'], data, now)
     out['indicators'] = {'items': data or [], 'saved': pd.Timestamp(saved, unit='s', tz='UTC').isoformat() if saved else None,
                          'source': 'Alpha Vantage economic indicators (BLS, BEA, Census, Federal Reserve)'}
     out['av'] = {'key_present': bool(AV_KEY), 'calls_this_run': _av_calls['n']}
