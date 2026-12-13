@@ -99,7 +99,7 @@ def earnings():
 def build_calendar(now, errors):
     start, end = now - pd.Timedelta(days=1), now + pd.Timedelta(days=7)
     events = []
-    for which, ttl in (('thisweek', 1), ('nextweek', 6)):
+    for which, ttl in (('thisweek', 1),):   # the feed publishes the current week (Sun–Sat) only
         data, _ = cached('ff_' + which, ttl, lambda w=which: ff_week(w), errors)
         events += data or []
     try: events += nyse_days(now, start, end)
@@ -121,7 +121,7 @@ def build_calendar(now, errors):
         seen.add(k); e['time'] = t.isoformat(); keep.append(e)
     keep.sort(key=lambda e: e['time'])
     return {'from': start.isoformat(), 'to': end.isoformat(), 'events': keep,
-            'note': 'Economic events: Forex Factory weekly calendar (times converted to ET in the app). Earnings: Alpha Vantage, large caps only. Holidays: NYSE.'}
+            'note': 'Economic events: Forex Factory calendar for the current week (Sun–Sat); next week\'s events appear from Sunday. Earnings: Alpha Vantage, large caps, full 7 days. Holidays: NYSE.'}
 
 # ---------------- latest US data (Alpha Vantage) ----------------
 def indicators():
@@ -163,7 +163,7 @@ def av_news():
 
 RSS = [('CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html'),
        ('MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'),
-       ('Yahoo Finance', 'https://finance.yahoo.com/news/rssindex'),
+       ('Yahoo Finance', 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC&region=US&lang=en-US'),
        ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml')]
 def rss(name, url):
     root = ET.fromstring(_get(url).encode('utf-8'))
