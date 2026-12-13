@@ -121,3 +121,6 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-pick h4 { grid-column:1/-1; margin:6px 0 0; color:var(--bb-amber); font-weight:400; font-size:11px; }
 .bb-pick label { display:flex; gap:4px; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-direction:row; }
 #windows { max-width:min(720px,96vw); width:100%; }
+.bb-pull { color:#000; background:var(--bb-amber); padding:1px 6px; font-size:11px; }
+.bb-pull.err { background:#ff4d4d; }
+.bb-spark { display:block; }

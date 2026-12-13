@@ -106,3 +106,19 @@ days to expiry / 360, and premium minus fair value. With the cash market closed 
 Drag a window by ⠿ on its title bar (mouse or touch; arrow keys on a focused ⠿ also move it), ⇔ toggles full width,
 ✕ closes it. ▦ WINDOWS reopens closed windows, reorders them, adds watchlist windows (any instruments in the feed)
 and resets the layout. The layout is saved in this browser.
+
+### Refresh & schedule
+* **⟳ REFRESH** always loads the newest copy of the data (bypassing browser and CDN caches, never going back to an
+  older copy) plus live crypto prices. To make it start a brand-new data pull as well, add a GitHub token in
+  ⚙ SETTINGS: a fine-grained token for this repository only with **Actions: Read and write**. It is stored only in
+  that browser and sent only to api.github.com. The app shows a timer and loads the new snapshot when it's ready
+  (about 2–4 min). On the bundled local server, REFRESH runs `tools/fetch_data.py` on your computer instead
+  (needs `pip install -r tools/requirements.txt`; set `ALPHAVANTAGE_API_KEY` for calendar extras).
+* **Auto-refresh** (default): every 5 min from Sunday 5pm to Friday 5pm New York time, every 30 min otherwise.
+  The GitHub Action rebuilds the snapshot on the same schedule (`tools/gate.py`). A fixed interval or off can be
+  chosen in Settings. If a build can't fetch data, the previous snapshot is kept.
+
+### Crypto
+Top coins by market cap (stablecoins and wrapped tokens excluded): price, 1h/24h/7d change, 24h range, market cap,
+volume and a 7-day sparkline, plus total market cap and BTC/ETH dominance. Live from the CoinGecko public API in
+your browser; BTC, ETH and other majors are also in the snapshot (Yahoo) as a fallback and for watchlists.

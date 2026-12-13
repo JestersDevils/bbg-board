@@ -32,9 +32,12 @@ add('commodities', [('CL=F', 'CL1', 'WTI crude'), ('BZ=F', 'CO1', 'Brent crude')
                     ('ZC=F', 'C 1', 'Corn'), ('ZW=F', 'W 1', 'Wheat'), ('ZS=F', 'S 1', 'Soybeans')], 'fut')
 add('yields', [('^IRX', 'US 3M', '13-week T-bill'), ('2YY=F', 'US 2Y', '2-year (CBOT yield)'), ('^FVX', 'US 5Y', '5-year'), ('^TNX', 'US 10Y', '10-year'), ('^TYX', 'US 30Y', '30-year')], 'yield')
 add('vol', [('^VIX9D', 'VIX9D', 'CBOE 9-day volatility'), ('^VIX3M', 'VIX3M', 'CBOE 3-month volatility'), ('^VVIX', 'VVIX', 'Volatility of VIX')], 'cash')
+add('crypto', [('BTC-USD', 'BTC', 'Bitcoin'), ('ETH-USD', 'ETH', 'Ethereum'), ('XRP-USD', 'XRP', 'XRP'), ('BNB-USD', 'BNB', 'BNB'), ('SOL-USD', 'SOL', 'Solana'),
+                ('DOGE-USD', 'DOGE', 'Dogecoin'), ('ADA-USD', 'ADA', 'Cardano'), ('TRX-USD', 'TRX', 'TRON'), ('AVAX-USD', 'AVAX', 'Avalanche'), ('LINK-USD', 'LINK', 'Chainlink'),
+                ('LTC-USD', 'LTC', 'Litecoin'), ('DOT-USD', 'DOT', 'Polkadot')], 'crypto')
 USD_BASE = {'DX-Y.NYB', 'JPY=X', 'CAD=X', 'CHF=X', 'CNY=X', 'MXN=X'}  # quote up = USD stronger
 PAIRS = [('^GSPC', 'ES=F'), ('^NDX', 'NQ=F'), ('^DJI', 'YM=F'), ('^RUT', 'RTY=F')]
-TAPE = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', '^VIX', '^TNX', 'DX-Y.NYB', 'CL=F', 'GC=F', 'HG=F', 'NG=F']
+TAPE = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', '^VIX', '^TNX', 'DX-Y.NYB', 'CL=F', 'GC=F', 'HG=F', 'NG=F', 'BTC-USD', 'ETH-USD']
 COLORS = {'ES=F': '#ffa028', 'NQ=F': '#33ccff', 'YM=F': '#e6e6e6', 'RTY=F': '#ff66cc'}
 ERRORS = []
 
@@ -298,16 +301,25 @@ def main(out):
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
     data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),
             'source': 'Yahoo Finance (via yfinance) · U.S. Treasury · NYSE calendar',
-            'delay_note': 'Snapshot refreshed ~every 10 min; exchange data may lag 10–15 min',
+            'delay_note': 'Snapshot rebuilt every 5 min Sun 5pm–Fri 5pm ET (30 min otherwise); exchange data may lag 10–15 min',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,
             'curve': curve, 'fairvalue': fairvalue, 'errors': ERRORS}
-    with open(out, 'w') as f: json.dump(data, f, separators=(',', ':'), default=str)
+    if not quotes:   # never replace a good snapshot with an empty one
+        print('no market data fetched; keeping the previous snapshot. First errors: ' + '; '.join(ERRORS[:3])[:400], file=sys.stderr)
+        sys.exit(2)
+    tmp = out + '.tmp'
+    with open(tmp, 'w') as f: json.dump(data, f, separators=(',', ':'), default=str)
+    __import__('os').replace(tmp, out)            # atomic: the app never reads a half-written file
     evs = (data.get('calendar') or {}).get('events', []); fwd = data.get('fedwatch') or {}
     print(f"calendar: {len(evs)} events, {sum(1 for e in evs if e.get('actual'))} with actual, {sum(1 for e in evs if e.get('surprise'))} vs forecast; "
           f"fedwatch: {len(fwd.get('meetings', []))} meetings, contracts priced {sum(1 for c in fwd.get('contracts', []) if c.get('price'))}")
     for r_ in (data.get('fairvalue') or {}).get('rows', [])[:1]:
         print(f"fairvalue {r_['fut_display']}: fut {r_['fut_last']} cash {r_['cash']} ({r_['cash_basis']}) prem {r_['premium']} FV {r_['fair_value']} "
               f"prem-FV {r_['prem_vs_fv']} FV-open {r_.get('fv_open')} ratio-open {r_.get('ratio_open')} exp {r_['expiry']} q {r_['div_yield']} r {data['fairvalue']['rate']}")
+    try:
+        cd = __import__('os').environ.get('MM_CACHE_DIR', '.cache'); __import__('os').makedirs(cd, exist_ok=True)
+        open(__import__('os').path.join(cd, 'last_build'), 'w').write(NOW.isoformat())
+    except Exception: pass
     print(f'wrote {out}: {len(quotes)} quotes, {len(openings)} openings, curve={"official" in curve}, errors={len(ERRORS)}')
     for e in ERRORS[:20]: print('  !', e)
 

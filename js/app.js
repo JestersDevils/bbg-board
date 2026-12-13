@@ -137,7 +137,8 @@
     renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
     renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
     renderEvents(m.calendar ? m : state.extras || {});
-    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
+    renderCrypto(m);
+    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
   }
@@ -365,31 +366,152 @@
   [['cal-earnings', 'earnings'], ['cal-holidays', 'holidays']].forEach(([id, k]) => $(id).addEventListener('change', (e) => setView(k, e.target.checked)));
 
   // ---------- data ----------
-  let busy = false, timer = null;
+  let busy = false, again = false, timer = null;
+  const newer = (a, b) => !a || !b || !a.generated_at || !b.generated_at || Date.parse(b.generated_at) >= Date.parse(a.generated_at);
   async function refresh() {
-    if (busy) return;
+    if (busy) { again = true; return; }            // a click during a load runs one more load right after it
     const s = API.settings(), P = PROVIDERS[s.provider] || PROVIDERS.snapshot;
     busy = true; state.loading = true; $('btn-refresh').classList.add('spin');
     try {
-      const [mdl, extras] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null)]);
-      state.model = mdl; state.extras = extras; state.error = null; state.updated = new Date();
+      const [mdl, extras] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null), loadCrypto()]);
+      // never replace newer data with an older copy (e.g. a CDN edge that hasn't caught up yet)
+      if (P !== PROVIDERS.snapshot || newer(state.model && state.model.provider === 'snapshot' ? state.model : null, mdl)) state.model = mdl;
+      if (!extras || newer(state.extras, extras)) state.extras = extras || state.extras;
+      state.error = null; state.updated = new Date();
     }
     catch (e) { state.error = e.message; if (e.needsKeys) openSettings(); }
     busy = false; state.loading = false; $('btn-refresh').classList.remove('spin');
     render();
+    if (again) { again = false; refresh(); }
+  }
+
+  // ---------- auto-refresh schedule ----------
+  // Default: every 5 min while index futures trade (Sun 5pm to Fri 5pm New York), every 30 min otherwise.
+  const etParts = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(d).map((p) => [p.type, p.value]));
+  const futuresWeek = (d = new Date()) => { const p = etParts(d), h = +p.hour, wd = p.weekday;
+    return (wd === 'Sun' && h >= 17) || ['Mon', 'Tue', 'Wed', 'Thu'].includes(wd) || (wd === 'Fri' && h < 17); };
+  function intervalSec() {
+    const s = API.settings();
+    if (s.refreshMode === 'off') return 0;
+    if (s.refreshMode === 'fixed') return Math.max(15, +s.refreshSec || 300);
+    return futuresWeek() ? 300 : 1800;
+  }
+  const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
+  function scheduleText() {
+    const s = API.settings(), sec = intervalSec();
+    if (!sec) return ' · auto-refresh off';
+    return ' · auto-refresh every ' + fmtEvery(sec) + (s.refreshMode === 'fixed' ? '' : futuresWeek() ? ' (futures trading week)' : ' (weekend schedule)');
   }
   function schedule() {
-    clearInterval(timer);
-    const sec = +API.settings().refreshSec;
-    if (sec > 0) timer = setInterval(() => { if (!document.hidden) refresh(); }, Math.max(15, sec) * 1000);
+    clearTimeout(timer);
+    const sec = intervalSec();
+    if (sec > 0) timer = setTimeout(() => { if (!document.hidden) refresh(); schedule(); }, sec * 1000);
+  }
+
+  // ---------- REFRESH button: pull new data now ----------
+  let pullTimer = null;
+  const pullMsg = (t, err) => { const e = $('pull-status'); e.hidden = !t; e.textContent = t || ''; e.classList.toggle('err', !!err); };
+  function githubRepo() {
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0];
+    return m && seg ? m[1] + '/' + seg : C.github.repo;
+  }
+  async function pullNow() {
+    const s = API.settings();
+    refresh();                                         // newest published data + live crypto right away
+    if (pullTimer) return;                             // a pull is already in progress
+    const before = state.model && state.model.generated_at;
+    if (API.proxyAvailable && API.proxyCanPull && s.provider !== 'alpaca') {
+      pullMsg('Pulling fresh data on this computer…');
+      try {
+        const r = await fetch('proxy/pull', { method: 'POST' }), j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.message || 'HTTP ' + r.status);
+        pullMsg(''); refresh();
+      } catch (e) { pullMsg('Local data pull failed: ' + e.message + ' (is Python with tools/requirements.txt installed?)', true); setTimeout(() => pullMsg(''), 15000); }
+      return;
+    }
+    if (!s.ghToken || s.provider === 'alpaca') return;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${githubRepo()}/actions/workflows/${C.github.workflow}/dispatches`, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + s.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+        body: JSON.stringify({ ref: C.github.ref }) });
+      if (r.status !== 204) { const j = await r.json().catch(() => ({})); throw new Error((j.message || 'HTTP ' + r.status) + (r.status === 401 || r.status === 403 || r.status === 404 ? ' — check the token has Actions: Read and write on this repository' : '')); }
+    } catch (e) { pullMsg('Could not start a data pull: ' + e.message, true); setTimeout(() => pullMsg(''), 20000); return; }
+    const t0 = Date.now();
+    const tick = () => { const sec = Math.round((Date.now() - t0) / 1000);
+      pullMsg(`Building fresh data on GitHub… ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`); };
+    tick();
+    let n = 0;
+    pullTimer = setInterval(async () => {
+      tick();
+      if (++n % 15 === 0) await refresh();             // check for the new snapshot every 15 s
+      const g = state.model && state.model.generated_at;
+      if (g && (!before || Date.parse(g) > Date.parse(before)) && Date.parse(g) > t0 - 60000) {
+        clearInterval(pullTimer); pullTimer = null; pullMsg('Fresh data loaded ✓'); setTimeout(() => pullMsg(''), 6000);
+      } else if (Date.now() - t0 > 10 * 60000) {
+        clearInterval(pullTimer); pullTimer = null; pullMsg('No new snapshot after 10 min — see the Actions tab on GitHub.', true); setTimeout(() => pullMsg(''), 20000);
+      }
+    }, 1000);
+  }
+
+  // ---------- crypto (live from CoinGecko, snapshot as fallback) ----------
+  const STABLE = new Set('usdt usdc dai usde fdusd usds busd tusd pyusd usdd usd1 rlusd usdtb usdf gusd usdp eurc bsc-usd syrupusdc susde susds'.split(' '));
+  const WRAPPED = /^(w|st|wst|we|cb|jito|r|m|bn)?(eth|btc|sol|bnb)$|^(steth|wsteth|weeth|wbeth|wbtc|cbbtc|reth|meth|jitosol|bnsol|msol|lbtc|solvbtc|tbtc|ezeth|rseth)$/;
+  async function loadCrypto() {
+    try {
+      const [mk, gl] = await Promise.all([
+        fetch(C.cryptoApi + '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=40&page=1&sparkline=true&price_change_percentage=1h,24h,7d', { cache: 'no-store' }),
+        fetch(C.cryptoApi + '/global', { cache: 'no-store' }).catch(() => null)]);
+      if (!mk.ok) throw new Error('CoinGecko ' + mk.status + (mk.status === 429 ? ' (rate limit, retry in a minute)' : ''));
+      const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 15);
+      const g = gl && gl.ok ? (await gl.json()).data : null;
+      state.crypto = { rows, global: g, time: new Date().toISOString() }; state.cryptoErr = null;
+    } catch (e) { state.cryptoErr = e.message; }
+  }
+  const big = (v) => (bad(v) ? '—' : v >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : '$' + (v / 1e6).toFixed(0) + 'M');
+  const cpx = (v) => (bad(v) ? '—' : nf(v >= 1000 ? 2 : v >= 1 ? 3 : v >= 0.01 ? 4 : 6).format(v));
+  function spark(arr) {
+    if (!arr || arr.length < 2) return '—';
+    const W = 110, H = 24, lo = Math.min(...arr), hi = Math.max(...arr), up = arr[arr.length - 1] >= arr[0];
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'bb-spark', role: 'img', 'aria-label': '7-day price, ' + (up ? 'up' : 'down') });
+    svg.append(svgEl('path', { fill: 'none', stroke: up ? '#3fe36b' : '#ff4d4d', 'stroke-width': 1.2,
+      d: arr.map((v, i) => (i ? 'L' : 'M') + (i / (arr.length - 1) * W).toFixed(1) + ',' + (H - 2 - (v - lo) / ((hi - lo) || 1) * (H - 4)).toFixed(1)).join('') }));
+    return svg;
+  }
+  function renderCrypto(m) {
+    const cx = state.crypto;
+    if (cx && cx.rows.length) {
+      $('cx-sub').textContent = 'Live · CoinGecko · ' + fx.clock(cx.time) + ' ET';
+      const g = cx.global;
+      $('cx-kpis').replaceChildren(...(g ? [
+        el('div', null, el('span', { textContent: 'Total crypto market cap' }), el('b', null, big(g.total_market_cap.usd) + ' ', el('span', { className: fx.dir(g.market_cap_change_percentage_24h_usd), textContent: '(' + fx.pct(g.market_cap_change_percentage_24h_usd) + ' 24h)' }))),
+        el('div', null, el('span', { textContent: 'BTC dominance' }), el('b', { textContent: (g.market_cap_percentage.btc || 0).toFixed(1) + '%' })),
+        el('div', null, el('span', { textContent: 'ETH dominance' }), el('b', { textContent: (g.market_cap_percentage.eth || 0).toFixed(1) + '%' })),
+        el('div', null, el('span', { textContent: '24h volume' }), el('b', { textContent: big(g.total_volume.usd) }))] : []));
+      fill($('cx-rows'), cx.rows, [{ f: 'market_cap_rank' }, { f: 'symbol', fmt: (v) => String(v).toUpperCase(), cls: 'sym' }, COL.name,
+        { f: 'current_price', fmt: cpx, cls: 'surp' },
+        { f: 'price_change_percentage_1h_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_1h_in_currency) },
+        { f: 'price_change_percentage_24h_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_24h_in_currency) },
+        { f: 'price_change_percentage_7d_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_7d_in_currency) },
+        { f: 'high_24h', fmt: cpx }, { f: 'low_24h', fmt: cpx }, { f: 'market_cap', fmt: big }, { f: 'total_volume', fmt: big },
+        { node: (r) => spark(r.sparkline_in_7d && r.sparkline_in_7d.price), cls: 'l' }]);
+      $('cx-note').textContent = 'Live prices from the CoinGecko public API, loaded by your browser on every refresh (stablecoins and wrapped tokens left out). Crypto trades 24/7; changes are rolling 1h / 24h / 7d.' + (state.cryptoErr ? ' Last update failed: ' + state.cryptoErr : '');
+      return;
+    }
+    const q = qs(m, (m.groups && m.groups.crypto) || ((state.extras || {}).groups || {}).crypto);
+    const qq = q.length ? q : ((state.extras && state.extras.quotes) ? ((state.extras.groups || {}).crypto || []).map((s) => state.extras.quotes[s]).filter(Boolean) : []);
+    $('cx-sub').textContent = qq.length ? 'Snapshot · Yahoo Finance' : '—'; $('cx-kpis').replaceChildren();
+    fill($('cx-rows'), qq.map((r, i) => Object.assign({ rank: i + 1 }, r)), [{ f: 'rank' }, COL.sym, COL.name, { f: 'last', fmt: cpx, cls: 'surp' }, { f: 'x', fmt: () => '—' },
+      { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'x', fmt: () => '—' }, { f: 'high', fmt: cpx }, { f: 'low', fmt: cpx }, { f: 'x', fmt: () => '—' }, COL.vol, { f: 'x', fmt: () => '' }],
+      state.loading ? 'Loading…' : 'Crypto prices unavailable.');
+    $('cx-note').textContent = 'Live CoinGecko prices unavailable' + (state.cryptoErr ? ' (' + state.cryptoErr + ')' : '') + '; showing the snapshot (Yahoo Finance, change vs UTC day open).';
   }
 
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'];
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'mode'];
   const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
   form.elements.provider.addEventListener('change', syncForm);
-  $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) form.elements.refreshSec.value = b.dataset.s; });
-  const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
+  $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
   function openSettings() {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
@@ -402,11 +524,12 @@
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });
-    s.refreshSec = Math.max(0, +form.elements.refreshSec.value || 0);
+    s.refreshSec = Math.max(15, +form.elements.refreshSec.value || 300);
     API.save(s); schedule(); state.model = null; render(); refresh();
   });
   $('btn-settings').addEventListener('click', openSettings);
-  $('btn-refresh').addEventListener('click', refresh);
+  $('btn-refresh').addEventListener('click', pullNow);
+  $('btn-refresh').title = 'Pull the newest data now';
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.updated && Date.now() - state.updated > 30000) refresh(); });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
 

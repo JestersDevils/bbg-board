@@ -132,6 +132,9 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-pick h4 { grid-column:1/-1; margin:6px 0 0; color:var(--bb-amber); font-weight:400; font-size:11px; }
 .bb-pick label { display:flex; gap:4px; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-direction:row; }
 #windows { max-width:min(720px,96vw); width:100%; }
+.bb-pull { color:#000; background:var(--bb-amber); padding:1px 6px; font-size:11px; }
+.bb-pull.err { background:#ff4d4d; }
+.bb-spark { display:block; }
 </style>
 </head>
 <body>
@@ -140,6 +143,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
     <h1 class="bb-title">US MARKETS MONITOR</h1>
     <span class="bb-status" id="status">—</span>
     <span class="bb-meta" id="meta">Times ET</span>
+    <span class="bb-pull" id="pull-status" hidden></span>
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
       <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
@@ -220,6 +224,15 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
       </div>
     </section>
 
+    <section class="bb-panel wide" id="crypto-panel">
+      <h2 class="bb-h"><span>CRYPTOCURRENCIES · TOP BY MARKET CAP</span><small id="cx-sub">—</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi" id="cx-kpis"></div>
+        <div class="bb-tw"><table><thead><tr><th>#</th><th>Coin</th><th class="l">Name</th><th>Price (USD)</th><th>1h</th><th>24h</th><th>7d</th><th>24h high</th><th>24h low</th><th>Market cap</th><th>24h volume</th><th class="l">7 days</th></tr></thead><tbody id="cx-rows"></tbody></table></div>
+        <p class="bb-note" id="cx-note"></p>
+      </div>
+    </section>
+
     <section class="bb-panel" id="indices-panel">
       <h2 class="bb-h"><span>US EQUITY INDICES</span><small id="idx-sub"></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>Open</th><th>High</th><th>Low</th><th>Ext</th><th>Volume</th></tr></thead><tbody id="idx-rows"></tbody></table></div>
@@ -262,7 +275,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 
   <details class="bb-about">
     <summary>About the data</summary>
-    <p><b>Free snapshot (default, no keys):</b> a GitHub Action fetches Yahoo Finance data (via the open-source yfinance library), the U.S. Treasury's official daily par yield curve, and the NYSE calendar about every 10 minutes and publishes it with this site. Exchange quotes on Yahoo can be delayed 10–15 minutes, so allow roughly 10–25 minutes in total. Yahoo data is unofficial and for personal use.</p>
+    <p><b>Free snapshot (default, no keys):</b> a GitHub Action fetches Yahoo Finance data (via the open-source yfinance library), the U.S. Treasury's official daily par yield curve, and the NYSE calendar every 5 minutes from Sunday 5pm to Friday 5pm New York time (every 30 minutes otherwise) and publishes it with this site. ⟳ REFRESH always loads the newest copy and live crypto prices; with a GitHub token (Settings) it also starts a brand-new data pull. Exchange quotes on Yahoo can be delayed 10–15 minutes, so allow roughly 10–25 minutes in total. Yahoo data is unofficial and for personal use.</p>
     <p><b>Indicated open</b> = last cash close × (futures now ÷ futures at that 4pm close): ES→S&amp;P 500, NQ→Nasdaq 100, YM→Dow, RTY→Russell 2000. Once the market opens, the table shows the actual open versus the prior close.</p>
     <p><b>Calendar &amp; news:</b> economic events from the Forex Factory weekly calendar feed; later days from the official BLS release schedule and Fed FOMC calendar; earnings and latest US data from Alpha Vantage (your API key, stored as a GitHub secret, never in the page). Headlines from CNBC, Financial Times, New York Times, Wall Street Journal, MarketWatch, Yahoo Finance and the Federal Reserve (RSS), and AP and Reuters via Google News. Headlines link to the publishers; some sites need a subscription.</p>
     <p><b>Alpaca (optional, your keys):</b> stock and ETF prices only, so futures, yields and the Dollar Index are replaced by ETF proxies.</p>
@@ -284,11 +297,12 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
       <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
       <p class="bb-note" id="conn-note"></p>
       </div>
-      <label>Refresh data every (seconds, 0 = off)<input name="refreshSec" type="number" min="0" step="5" list="refresh-presets" inputmode="numeric"></label>
-      <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min (default)</option><option value="600">10 min</option><option value="900">15 min</option><option value="0">Off</option></datalist>
-      <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="0">Off</button></div>
-      <p class="bb-note">Minimum 15 s. The free snapshot itself is rebuilt on GitHub about every 10 min, so refreshing more often only picks up a new snapshot sooner.</p>
-
+      <label>Auto-refresh<select name="refreshMode"><option value="market">Market schedule: every 5 min Sun 5pm–Fri 5pm ET, every 30 min otherwise (default)</option><option value="fixed">Fixed interval (below)</option><option value="off">Off</option></select></label>
+      <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
+      <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
+      <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="1800">30m</button></div>
+      <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+      <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
       <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
       <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" class="alpaca-only" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>
     </div>
@@ -339,7 +353,9 @@ window.MM_CONFIG = {
     GLD: 'Gold', SLV: 'Silver', PPLT: 'Platinum', CPER: 'Copper', USO: 'WTI crude', BNO: 'Brent crude', UNG: 'Natural gas', UGA: 'Gasoline',
     DBA: 'Agriculture basket', CORN: 'Corn', WEAT: 'Wheat', DBC: 'Broad commodities',
   },
-  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 300, mode: 'auto' },
+  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 300, refreshMode: 'market', mode: 'auto' },
+  github: { repo: 'JestersDevils/bbg-board', workflow: 'pages.yml', ref: 'main' },
+  cryptoApi: 'https://api.coingecko.com/api/v3',
 };
 </script>
 <script>
@@ -349,16 +365,17 @@ window.MM_API = (() => {
   const settings = () => {
     const s = Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
     if (!s.refreshV2) { if (+s.refreshSec === 60) s.refreshSec = MM_CONFIG.defaults.refreshSec; s.refreshV2 = true; } // old 60 s default → 5 min
+    if (!s.refreshV3) { s.refreshMode = +s.refreshSec === 0 ? 'off' : +s.refreshSec === 300 || !s.refreshSec ? 'market' : 'fixed'; s.refreshV3 = true; }
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-  let proxyAvailable = null, proxyHasKeys = false;
+  let proxyAvailable = null, proxyHasKeys = false, proxyCanPull = false;
 
   async function detectProxy() {
     if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; return proxyAvailable; }
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; proxyCanPull = !!j.pull; return proxyAvailable; }
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
@@ -420,7 +437,7 @@ window.MM_API = (() => {
     } while (token && pages < 5);
     return out;
   }
-  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; } };
+  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; }, get proxyCanPull() { return proxyCanPull; } };
 })();
 </script>
 <script>
@@ -558,22 +575,24 @@ window.MM_ALPACA = {
 };
 </script>
 <script>
-// Free data: market.json built every ~10 min by the GitHub Action from Yahoo Finance + U.S. Treasury.
+// Free data: market.json built every 5 min (30 min at weekends) by the GitHub Action from Yahoo Finance + U.S. Treasury.
 window.MM_SNAPSHOT = {
   label: 'Free snapshot (Yahoo Finance · U.S. Treasury)',
   needsKeys: false,
   async load() {
-    let lastErr;
-    for (const u of MM_CONFIG.snapshotUrls) {
+    // Fetch every copy (local + published) with caches bypassed and keep the newest one.
+    const got = await Promise.all(MM_CONFIG.snapshotUrls.map(async (u) => {
       try {
         const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
-        if (!r.ok) { lastErr = new Error(`Snapshot ${r.status} at ${u}`); continue; }
+        if (!r.ok) return { err: `Snapshot ${r.status} at ${u}` };
         const d = await r.json();
-        if (!d || !d.quotes) { lastErr = new Error('Snapshot file is empty or malformed.'); continue; }
-        return d;
-      } catch (e) { lastErr = e; }
-    }
-    throw new Error('Could not load the market-data snapshot (' + (lastErr ? lastErr.message : 'unknown') + '). It is published by the "Deploy to GitHub Pages" action every ~10 min.');
+        return d && d.quotes ? { d } : { err: 'Snapshot file is empty or malformed.' };
+      } catch (e) { return { err: e.message }; }
+    }));
+    const ok = got.filter((g) => g.d).sort((a, b) => Date.parse(b.d.generated_at || 0) - Date.parse(a.d.generated_at || 0));
+    if (ok.length) return ok[0].d;
+    const lastErr = got.map((g) => g.err).filter(Boolean).pop();
+    throw new Error('Could not load the market-data snapshot (' + (lastErr || 'unknown') + '). It is published by the "Deploy to GitHub Pages" action.');
   },
 };
 </script>
@@ -905,7 +924,8 @@ window.MM_SNAPSHOT = {
     renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
     renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
     renderEvents(m.calendar ? m : state.extras || {});
-    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
+    renderCrypto(m);
+    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
   }
@@ -1133,31 +1153,152 @@ window.MM_SNAPSHOT = {
   [['cal-earnings', 'earnings'], ['cal-holidays', 'holidays']].forEach(([id, k]) => $(id).addEventListener('change', (e) => setView(k, e.target.checked)));
 
   // ---------- data ----------
-  let busy = false, timer = null;
+  let busy = false, again = false, timer = null;
+  const newer = (a, b) => !a || !b || !a.generated_at || !b.generated_at || Date.parse(b.generated_at) >= Date.parse(a.generated_at);
   async function refresh() {
-    if (busy) return;
+    if (busy) { again = true; return; }            // a click during a load runs one more load right after it
     const s = API.settings(), P = PROVIDERS[s.provider] || PROVIDERS.snapshot;
     busy = true; state.loading = true; $('btn-refresh').classList.add('spin');
     try {
-      const [mdl, extras] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null)]);
-      state.model = mdl; state.extras = extras; state.error = null; state.updated = new Date();
+      const [mdl, extras] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null), loadCrypto()]);
+      // never replace newer data with an older copy (e.g. a CDN edge that hasn't caught up yet)
+      if (P !== PROVIDERS.snapshot || newer(state.model && state.model.provider === 'snapshot' ? state.model : null, mdl)) state.model = mdl;
+      if (!extras || newer(state.extras, extras)) state.extras = extras || state.extras;
+      state.error = null; state.updated = new Date();
     }
     catch (e) { state.error = e.message; if (e.needsKeys) openSettings(); }
     busy = false; state.loading = false; $('btn-refresh').classList.remove('spin');
     render();
+    if (again) { again = false; refresh(); }
+  }
+
+  // ---------- auto-refresh schedule ----------
+  // Default: every 5 min while index futures trade (Sun 5pm to Fri 5pm New York), every 30 min otherwise.
+  const etParts = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(d).map((p) => [p.type, p.value]));
+  const futuresWeek = (d = new Date()) => { const p = etParts(d), h = +p.hour, wd = p.weekday;
+    return (wd === 'Sun' && h >= 17) || ['Mon', 'Tue', 'Wed', 'Thu'].includes(wd) || (wd === 'Fri' && h < 17); };
+  function intervalSec() {
+    const s = API.settings();
+    if (s.refreshMode === 'off') return 0;
+    if (s.refreshMode === 'fixed') return Math.max(15, +s.refreshSec || 300);
+    return futuresWeek() ? 300 : 1800;
+  }
+  const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
+  function scheduleText() {
+    const s = API.settings(), sec = intervalSec();
+    if (!sec) return ' · auto-refresh off';
+    return ' · auto-refresh every ' + fmtEvery(sec) + (s.refreshMode === 'fixed' ? '' : futuresWeek() ? ' (futures trading week)' : ' (weekend schedule)');
   }
   function schedule() {
-    clearInterval(timer);
-    const sec = +API.settings().refreshSec;
-    if (sec > 0) timer = setInterval(() => { if (!document.hidden) refresh(); }, Math.max(15, sec) * 1000);
+    clearTimeout(timer);
+    const sec = intervalSec();
+    if (sec > 0) timer = setTimeout(() => { if (!document.hidden) refresh(); schedule(); }, sec * 1000);
+  }
+
+  // ---------- REFRESH button: pull new data now ----------
+  let pullTimer = null;
+  const pullMsg = (t, err) => { const e = $('pull-status'); e.hidden = !t; e.textContent = t || ''; e.classList.toggle('err', !!err); };
+  function githubRepo() {
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0];
+    return m && seg ? m[1] + '/' + seg : C.github.repo;
+  }
+  async function pullNow() {
+    const s = API.settings();
+    refresh();                                         // newest published data + live crypto right away
+    if (pullTimer) return;                             // a pull is already in progress
+    const before = state.model && state.model.generated_at;
+    if (API.proxyAvailable && API.proxyCanPull && s.provider !== 'alpaca') {
+      pullMsg('Pulling fresh data on this computer…');
+      try {
+        const r = await fetch('proxy/pull', { method: 'POST' }), j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.message || 'HTTP ' + r.status);
+        pullMsg(''); refresh();
+      } catch (e) { pullMsg('Local data pull failed: ' + e.message + ' (is Python with tools/requirements.txt installed?)', true); setTimeout(() => pullMsg(''), 15000); }
+      return;
+    }
+    if (!s.ghToken || s.provider === 'alpaca') return;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${githubRepo()}/actions/workflows/${C.github.workflow}/dispatches`, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + s.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+        body: JSON.stringify({ ref: C.github.ref }) });
+      if (r.status !== 204) { const j = await r.json().catch(() => ({})); throw new Error((j.message || 'HTTP ' + r.status) + (r.status === 401 || r.status === 403 || r.status === 404 ? ' — check the token has Actions: Read and write on this repository' : '')); }
+    } catch (e) { pullMsg('Could not start a data pull: ' + e.message, true); setTimeout(() => pullMsg(''), 20000); return; }
+    const t0 = Date.now();
+    const tick = () => { const sec = Math.round((Date.now() - t0) / 1000);
+      pullMsg(`Building fresh data on GitHub… ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`); };
+    tick();
+    let n = 0;
+    pullTimer = setInterval(async () => {
+      tick();
+      if (++n % 15 === 0) await refresh();             // check for the new snapshot every 15 s
+      const g = state.model && state.model.generated_at;
+      if (g && (!before || Date.parse(g) > Date.parse(before)) && Date.parse(g) > t0 - 60000) {
+        clearInterval(pullTimer); pullTimer = null; pullMsg('Fresh data loaded ✓'); setTimeout(() => pullMsg(''), 6000);
+      } else if (Date.now() - t0 > 10 * 60000) {
+        clearInterval(pullTimer); pullTimer = null; pullMsg('No new snapshot after 10 min — see the Actions tab on GitHub.', true); setTimeout(() => pullMsg(''), 20000);
+      }
+    }, 1000);
+  }
+
+  // ---------- crypto (live from CoinGecko, snapshot as fallback) ----------
+  const STABLE = new Set('usdt usdc dai usde fdusd usds busd tusd pyusd usdd usd1 rlusd usdtb usdf gusd usdp eurc bsc-usd syrupusdc susde susds'.split(' '));
+  const WRAPPED = /^(w|st|wst|we|cb|jito|r|m|bn)?(eth|btc|sol|bnb)$|^(steth|wsteth|weeth|wbeth|wbtc|cbbtc|reth|meth|jitosol|bnsol|msol|lbtc|solvbtc|tbtc|ezeth|rseth)$/;
+  async function loadCrypto() {
+    try {
+      const [mk, gl] = await Promise.all([
+        fetch(C.cryptoApi + '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=40&page=1&sparkline=true&price_change_percentage=1h,24h,7d', { cache: 'no-store' }),
+        fetch(C.cryptoApi + '/global', { cache: 'no-store' }).catch(() => null)]);
+      if (!mk.ok) throw new Error('CoinGecko ' + mk.status + (mk.status === 429 ? ' (rate limit, retry in a minute)' : ''));
+      const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 15);
+      const g = gl && gl.ok ? (await gl.json()).data : null;
+      state.crypto = { rows, global: g, time: new Date().toISOString() }; state.cryptoErr = null;
+    } catch (e) { state.cryptoErr = e.message; }
+  }
+  const big = (v) => (bad(v) ? '—' : v >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : '$' + (v / 1e6).toFixed(0) + 'M');
+  const cpx = (v) => (bad(v) ? '—' : nf(v >= 1000 ? 2 : v >= 1 ? 3 : v >= 0.01 ? 4 : 6).format(v));
+  function spark(arr) {
+    if (!arr || arr.length < 2) return '—';
+    const W = 110, H = 24, lo = Math.min(...arr), hi = Math.max(...arr), up = arr[arr.length - 1] >= arr[0];
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'bb-spark', role: 'img', 'aria-label': '7-day price, ' + (up ? 'up' : 'down') });
+    svg.append(svgEl('path', { fill: 'none', stroke: up ? '#3fe36b' : '#ff4d4d', 'stroke-width': 1.2,
+      d: arr.map((v, i) => (i ? 'L' : 'M') + (i / (arr.length - 1) * W).toFixed(1) + ',' + (H - 2 - (v - lo) / ((hi - lo) || 1) * (H - 4)).toFixed(1)).join('') }));
+    return svg;
+  }
+  function renderCrypto(m) {
+    const cx = state.crypto;
+    if (cx && cx.rows.length) {
+      $('cx-sub').textContent = 'Live · CoinGecko · ' + fx.clock(cx.time) + ' ET';
+      const g = cx.global;
+      $('cx-kpis').replaceChildren(...(g ? [
+        el('div', null, el('span', { textContent: 'Total crypto market cap' }), el('b', null, big(g.total_market_cap.usd) + ' ', el('span', { className: fx.dir(g.market_cap_change_percentage_24h_usd), textContent: '(' + fx.pct(g.market_cap_change_percentage_24h_usd) + ' 24h)' }))),
+        el('div', null, el('span', { textContent: 'BTC dominance' }), el('b', { textContent: (g.market_cap_percentage.btc || 0).toFixed(1) + '%' })),
+        el('div', null, el('span', { textContent: 'ETH dominance' }), el('b', { textContent: (g.market_cap_percentage.eth || 0).toFixed(1) + '%' })),
+        el('div', null, el('span', { textContent: '24h volume' }), el('b', { textContent: big(g.total_volume.usd) }))] : []));
+      fill($('cx-rows'), cx.rows, [{ f: 'market_cap_rank' }, { f: 'symbol', fmt: (v) => String(v).toUpperCase(), cls: 'sym' }, COL.name,
+        { f: 'current_price', fmt: cpx, cls: 'surp' },
+        { f: 'price_change_percentage_1h_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_1h_in_currency) },
+        { f: 'price_change_percentage_24h_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_24h_in_currency) },
+        { f: 'price_change_percentage_7d_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_7d_in_currency) },
+        { f: 'high_24h', fmt: cpx }, { f: 'low_24h', fmt: cpx }, { f: 'market_cap', fmt: big }, { f: 'total_volume', fmt: big },
+        { node: (r) => spark(r.sparkline_in_7d && r.sparkline_in_7d.price), cls: 'l' }]);
+      $('cx-note').textContent = 'Live prices from the CoinGecko public API, loaded by your browser on every refresh (stablecoins and wrapped tokens left out). Crypto trades 24/7; changes are rolling 1h / 24h / 7d.' + (state.cryptoErr ? ' Last update failed: ' + state.cryptoErr : '');
+      return;
+    }
+    const q = qs(m, (m.groups && m.groups.crypto) || ((state.extras || {}).groups || {}).crypto);
+    const qq = q.length ? q : ((state.extras && state.extras.quotes) ? ((state.extras.groups || {}).crypto || []).map((s) => state.extras.quotes[s]).filter(Boolean) : []);
+    $('cx-sub').textContent = qq.length ? 'Snapshot · Yahoo Finance' : '—'; $('cx-kpis').replaceChildren();
+    fill($('cx-rows'), qq.map((r, i) => Object.assign({ rank: i + 1 }, r)), [{ f: 'rank' }, COL.sym, COL.name, { f: 'last', fmt: cpx, cls: 'surp' }, { f: 'x', fmt: () => '—' },
+      { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'x', fmt: () => '—' }, { f: 'high', fmt: cpx }, { f: 'low', fmt: cpx }, { f: 'x', fmt: () => '—' }, COL.vol, { f: 'x', fmt: () => '' }],
+      state.loading ? 'Loading…' : 'Crypto prices unavailable.');
+    $('cx-note').textContent = 'Live CoinGecko prices unavailable' + (state.cryptoErr ? ' (' + state.cryptoErr + ')' : '') + '; showing the snapshot (Yahoo Finance, change vs UTC day open).';
   }
 
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'];
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'mode'];
   const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
   form.elements.provider.addEventListener('change', syncForm);
-  $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) form.elements.refreshSec.value = b.dataset.s; });
-  const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
+  $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
   function openSettings() {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
@@ -1170,11 +1311,12 @@ window.MM_SNAPSHOT = {
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });
-    s.refreshSec = Math.max(0, +form.elements.refreshSec.value || 0);
+    s.refreshSec = Math.max(15, +form.elements.refreshSec.value || 300);
     API.save(s); schedule(); state.model = null; render(); refresh();
   });
   $('btn-settings').addEventListener('click', openSettings);
-  $('btn-refresh').addEventListener('click', refresh);
+  $('btn-refresh').addEventListener('click', pullNow);
+  $('btn-refresh').title = 'Pull the newest data now';
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.updated && Date.now() - state.updated > 30000) refresh(); });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
 

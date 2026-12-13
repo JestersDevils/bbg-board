@@ -1,14 +1,15 @@
 # Builds the site, fetches free market data (Yahoo Finance via yfinance, U.S. Treasury, NYSE calendar)
 # into data/market.json, and deploys everything to GitHub Pages.
-# Runs on every push to main, every 10 minutes Sunday–Friday (GitHub may start scheduled runs a few
-# minutes late), and on demand from the Actions tab.
+# Runs on every push to main, on demand (Actions tab, or the app's REFRESH button with a token), and on a
+# schedule: every 5 minutes from Sunday 5pm to Friday 5pm New York time, every 30 minutes otherwise.
+# (GitHub may start scheduled runs a few minutes late.)
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
   schedule:
-    - cron: '*/10 * * * 0-5'
+    - cron: '*/5 * * * *'     # the gate step below thins this to every 30 min outside the futures week
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,18 +27,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: tools/requirements.txt
-      - run: pip install -r tools/requirements.txt
-      - name: Build single-file copy
-        run: node tools/build.js
-      - name: Stage site
-        run: |
-          mkdir -p _site/data
-          cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons dist _site/
       # Alpha Vantage's free key allows 25 calls/day, so its results are cached between runs.
       - name: Restore data cache
         uses: actions/cache/restore@v4
@@ -45,21 +34,52 @@ jobs:
           path: .cache
           key: mm-data-${{ github.run_id }}
           restore-keys: mm-data-
+      - name: Schedule gate
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python3 tools/gate.py >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - run: pip install -r tools/requirements.txt
+        if: steps.gate.outputs.run == 'true'
+      - name: Build single-file copy
+        if: steps.gate.outputs.run == 'true'
+        run: node tools/build.js
+      - name: Stage site
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          mkdir -p _site/data
+          cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons dist _site/
       - name: Fetch market data
+        if: steps.gate.outputs.run == 'true'
         continue-on-error: true
         env:
           ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
           MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json
+      - name: Keep last good snapshot
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          mkdir -p .cache
+          if [ -s _site/data/market.json ]; then cp _site/data/market.json .cache/market.json
+          elif [ -s .cache/market.json ]; then echo "fetch failed: republishing the previous snapshot"; cp .cache/market.json _site/data/market.json; fi
       - name: Save data cache
-        if: always()
+        if: always() && steps.gate.outputs.run == 'true'
         uses: actions/cache/save@v4
         with:
           path: .cache
           key: mm-data-${{ github.run_id }}
       - uses: actions/configure-pages@v5
+        if: steps.gate.outputs.run == 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.run == 'true'
         with:
           path: _site
       - id: deployment
+        if: steps.gate.outputs.run == 'true'
         uses: actions/deploy-pages@v4

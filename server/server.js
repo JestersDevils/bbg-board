@@ -2,7 +2,7 @@
 // Zero-dependency local server: serves the app and forwards Alpaca API calls (avoids browser CORS limits).
 // Usage: node server/server.js [--port 8080] [--lan]
 // Optional: set ALPACA_KEY_ID / ALPACA_SECRET_KEY (and ALPACA_ENV=live|paper) so browsers need no keys.
-const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), os = require('os');
+const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), os = require('os'), { execFile } = require('child_process');
 const args = process.argv.slice(2);
 const PORT = +(args[args.indexOf('--port') + 1] || process.env.PORT || 8080) || 8080;
 const HOST = args.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
@@ -23,11 +23,31 @@ function proxy(req, res, host, rest) {
   up.end();
 }
 
+// POST /proxy/pull: rebuild data/market.json now with tools/fetch_data.py (needs Python + tools/requirements.txt).
+let pulling = false;
+function pull(req, res) {
+  const send = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const ip = req.socket.remoteAddress || '';
+  if (!/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(ip) && !args.includes('--lan-pull')) return send(403, { ok: false, message: 'Data pulls are allowed from this computer only (start with --lan-pull to allow other devices).' });
+  if (pulling) return send(409, { ok: false, message: 'A data pull is already running.' });
+  pulling = true;
+  fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
+  const py = process.platform === 'win32' ? 'python' : 'python3';
+  execFile(py, [path.join(ROOT, 'tools', 'fetch_data.py'), path.join(ROOT, 'data', 'market.json')],
+    { cwd: ROOT, timeout: 300000, env: Object.assign({}, process.env, { MM_CACHE_DIR: path.join(ROOT, '.cache') }) }, (err, out, errOut) => {
+      pulling = false;
+      const lines = String(out + errOut).trim().split(/\r?\n/);
+      if (err) return send(500, { ok: false, message: lines[lines.length - 1] || err.message });
+      send(200, { ok: true, message: lines.find((l) => l.startsWith('wrote')) || 'done' });
+    });
+}
+
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const p = u.pathname;
+  if (req.method === 'POST' && p.endsWith('/proxy/pull')) return pull(req, res);
   if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
-  if (p.endsWith('/proxy/health')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ ok: true, serverKeys: !!(KEY && SECRET) })); }
+  if (p.endsWith('/proxy/health')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ ok: true, serverKeys: !!(KEY && SECRET), pull: true })); }
   let m = p.match(/\/proxy\/data(\/v\d.*)$/);
   if (m) return proxy(req, res, 'data.alpaca.markets', m[1] + u.search);
   m = p.match(/\/proxy\/trade(\/v\d.*)$/);
