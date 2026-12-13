@@ -1,25 +1,29 @@
 (() => {
-  const C = window.MM_CONFIG, API = window.MM_API, K = window.MM_CALC;
+  const C = window.MM_CONFIG, API = window.MM_API;
+  const PROVIDERS = { snapshot: window.MM_SNAPSHOT, alpaca: window.MM_ALPACA };
   const $ = (id) => document.getElementById(id);
-  const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) Object.assign(e, props); e.append(...kids); return e; };
+  const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) Object.assign(e, props); e.append(...kids.filter((k) => k != null)); return e; };
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const svgEl = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); return e; };
+  const svgEl = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 
   // ---------- formatting ----------
   const bad = (v) => v == null || Number.isNaN(+v);
-  const nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const nfc = {};
+  const nf = (d) => (nfc[d] = nfc[d] || new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const decs = (v, q) => (q && q.kind === 'yield' ? 3 : Math.abs(v) < 10 ? 4 : 2);
   const fx = {
-    px: (v) => (bad(v) ? '—' : nf2.format(v)),
-    chg: (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + nf2.format(v)),
+    px: (v, q) => (bad(v) ? '—' : nf(decs(v, q)).format(v)),
+    chg: (v, q) => (bad(v) ? '—' : (v > 0 ? '+' : '') + nf(q && q.kind === 'yield' ? 3 : Math.abs(v) < 1 && q && Math.abs(q.last) < 10 ? 4 : 2).format(v)),
     pct: (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(2) + '%'),
     bp: (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(1)),
-    vol: (v) => { if (bad(v)) return '—'; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v); },
+    vol: (v) => { if (bad(v) || !v) return '—'; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v); },
     dir: (v) => (bad(v) || +v === 0 ? 'flat' : v > 0 ? 'up' : 'dn'),
     time: (t) => (t ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(t)) : '—'),
+    clock: (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(t)),
     date: (d) => (d ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d + 'T00:00:00Z')) : '—'),
-    hhmm: (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'),
+    ago: (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; },
   };
-  const nice = (lo, hi, n) => { // nice ticks
+  const nice = (lo, hi, n) => {
     if (lo === hi) { lo -= 1; hi += 1; }
     const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map((x) => x * mag).find((x) => x >= raw);
     const a = Math.floor(lo / st) * st, b = Math.ceil(hi / st) * st, ticks = [];
@@ -27,12 +31,12 @@
     return { lo: a, hi: b, ticks };
   };
 
-  // ---------- state ----------
-  const state = { status: 'idle', errors: {}, data: {} };
-  const pick = (rows, syms) => syms.map((s) => rows.find((r) => r.symbol === s)).filter(Boolean);
+  // ---------- state & helpers ----------
+  const state = { model: null, error: null, loading: false };
+  const qs = (m, list) => (list || []).map((s) => m.quotes[s]).filter(Boolean);
 
-  function fill(tbody, rows, cols, failed) {
-    if (!rows) { tbody.replaceChildren(el('tr', null, el('td', { className: 'msg', colSpan: cols.length, textContent: failed ? 'Failed to load.' : 'Loading…' }))); return; }
+  function fill(tbody, rows, cols, msg) {
+    if (!rows || !rows.length) { tbody.replaceChildren(el('tr', null, el('td', { className: 'msg', colSpan: cols.length, textContent: msg || (state.loading ? 'Loading…' : 'No data.') }))); return; }
     tbody.replaceChildren(...rows.map((r) => el('tr', null, ...cols.map((c) => {
       const td = el('td');
       if (c.node) td.append(c.node(r)); else td.textContent = c.fmt ? c.fmt(r[c.f], r) : (r[c.f] ?? '—');
@@ -41,138 +45,181 @@
     }))));
   }
   const COL = {
-    sym: { f: 'symbol', cls: 'sym' }, name: { f: 'symbol', fmt: (v) => C.names[v] || '', cls: 'nm' },
-    last: { f: 'last', fmt: fx.px }, chg: { f: 'chg', fmt: fx.chg, cls: (r) => fx.dir(r.chg) }, pct: { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) },
-    open: { f: 'open', fmt: fx.px }, high: { f: 'high', fmt: fx.px }, low: { f: 'low', fmt: fx.px }, vol: { f: 'volume', fmt: fx.vol },
+    sym: { f: 'display', cls: 'sym' }, name: { f: 'name', cls: 'nm' },
+    last: { f: 'last', fmt: (v, r) => fx.px(v, r) }, chg: { f: 'chg', fmt: (v, r) => fx.chg(v, r), cls: (r) => fx.dir(r.chg) },
+    pct: { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) },
+    open: { f: 'open', fmt: (v, r) => fx.px(v, r) }, high: { f: 'high', fmt: (v, r) => fx.px(v, r) }, low: { f: 'low', fmt: (v, r) => fx.px(v, r) },
+    vol: { f: 'volume', fmt: fx.vol }, time: { f: 'time', fmt: (v) => fx.time(v) },
+    ext: { f: 'ext_chg_pct', fmt: (v, r) => (bad(v) ? '—' : fx.px(r.ext_last, r) + ' ' + fx.pct(v)), cls: (r) => fx.dir(r.ext_chg_pct) },
   };
 
   // ---------- render ----------
   function render() {
-    const d = state.data, err = state.errors;
-    const board = d.board, clock = d.clock, ops = d.openings;
-    const live = clock && clock.is_open;
-
-    // header
-    if (clock) {
-      $('status').replaceChildren(el('span', { className: live ? 'open' : 'closed', textContent: live ? 'MARKET OPEN' : 'MARKET CLOSED' }),
-        document.createTextNode(live ? ' closes ' + fx.time(clock.next_close) + ' ET' : ' opens ' + fx.time(clock.next_open) + ' ET'));
-    }
-    const s = API.settings();
-    const feedName = { delayed_sip: 'Consolidated, 15-min delayed', iex: 'IEX real-time', sip: 'SIP real-time' }[s.feed] || s.feed;
-    $('meta').textContent = `${feedName} · ${API.useProxy() ? 'via local server' : 'direct'} · Times ET`;
-    $('oc-mode').textContent = live ? 'OPENING GAP' : 'INDICATED OPEN';
-
-    // errors
-    const msgs = [...new Set(Object.values(err).filter(Boolean))];
+    const m = state.model, s = API.settings();
+    const msgs = [state.error, ...((m && m.errors) || []).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
+    if (!m) { $('meta').textContent = PROVIDERS[s.provider].label; return; }
+    const g = m.groups, clock = m.clock, live = clock && clock.is_open;
+
+    if (clock) $('status').replaceChildren(el('span', { className: live ? 'open' : 'closed', textContent: live ? 'NYSE OPEN' : 'NYSE CLOSED' }),
+      document.createTextNode(live ? ' closes ' + fx.time(clock.next_close) + ' ET' : ' opens ' + fx.time(clock.next_open) + ' ET'));
+    const age = m.generated_at ? (Date.now() - Date.parse(m.generated_at)) / 60000 : 0;
+    $('meta').replaceChildren(m.source + ' · ', el('span', { className: age > 30 ? 'stale' : '', textContent: 'data ' + fx.ago(m.generated_at) }), ' · ' + (m.delay_note || '') + ' · Times ET');
 
     // takeaway
-    const spy = ops && ops.find((r) => r.symbol === 'SPY');
-    if (spy) {
-      $('takeaway').replaceChildren('S&P 500 (SPY) last session ', el('span', { className: fx.dir(spy.day_chg_pct), textContent: fx.pct(spy.day_chg_pct) }),
-        ' to ' + fx.px(spy.close) + '; ' + (live ? 'opened ' : 'indicated open '), el('span', { className: fx.dir(spy.gap_pct), textContent: fx.pct(spy.gap_pct) }),
-        ' (' + (live ? 'vs prior close' : spy.basis + (spy.as_of ? ', ' + fx.time(spy.as_of) + ' ET' : '')) + ').');
-    }
+    const o0 = (m.openings || [])[0];
+    if (o0) $('takeaway').replaceChildren(`${o0.name} (${o0.display}) last session `, el('span', { className: fx.dir(o0.day_chg_pct), textContent: fx.pct(o0.day_chg_pct) }),
+      ` to ${fx.px(o0.close)}; ${live ? 'opened ' : 'indicated open '}`, el('span', { className: fx.dir(o0.gap_pct), textContent: fx.pct(o0.gap_pct) }),
+      ` (${live ? 'vs prior close' : o0.basis + (o0.as_of ? ', ' + fx.time(o0.as_of) + ' ET' : '')}).`);
+    else $('takeaway').textContent = '—';
 
     // tape
-    if (board) $('tape').replaceChildren(...pick(board, C.tape).map((r) => el('div', { className: 'bb-tick' },
-      el('b', { textContent: r.symbol }), fx.px(r.last) + ' ', el('span', { className: fx.dir(r.chg_pct), textContent: fx.pct(r.chg_pct) }))));
+    $('tape').replaceChildren(...qs(m, g.tape).map((q) => el('div', { className: 'bb-tick' }, el('b', { textContent: q.display }), fx.px(q.last, q) + ' ',
+      el('span', { className: fx.dir(q.kind === 'yield' ? q.chg_bp : q.chg_pct), textContent: q.kind === 'yield' ? fx.bp(q.chg_bp) + 'bp' : fx.pct(q.chg_pct) }))));
 
-    // open/close
-    const rows = ops || null, max = Math.max(0.25, ...(ops || []).map((r) => Math.abs(r.gap_pct || 0)));
-    const bar = (r) => {
-      const g = el('i', { className: 'gapbar' }), v = r.gap_pct || 0;
-      g.style.width = Math.round((Math.abs(v) / max) * 60) + 'px'; g.style.background = v >= 0 ? '#3fe36b' : '#ff4d4d';
-      const L = el('span'), R = el('span'); (v >= 0 ? R : L).append(g);
-      return el('span', { className: 'gapwrap' }, L, R);
-    };
-    fill($('oc-rows'), rows, [
+    // open / close
+    $('oc-mode').textContent = live ? 'OPENING GAP' : 'INDICATED OPEN';
+    $('oc-sub').textContent = m.provider === 'alpaca' ? 'Index ETFs · 24h-venue & extended-hours trading as futures proxy' : 'Cash indices · front-month index futures';
+    $('oc-note').textContent = m.provider === 'alpaca'
+      ? 'Indicated open = latest trade after the 4pm close (after-hours, 24-hour venue or pre-market) vs that close.'
+      : 'Indicated open = last cash close × (futures now ÷ futures at that 4pm close). Once the market opens: actual open vs prior close.';
+    const ops = m.openings || [], max = Math.max(0.25, ...ops.map((r) => Math.abs(r.gap_pct || 0)));
+    const bar = (r) => { const g2 = el('i', { className: 'gapbar' }), v = r.gap_pct || 0;
+      g2.style.width = Math.round((Math.abs(v) / max) * 60) + 'px'; g2.style.background = v >= 0 ? '#3fe36b' : '#ff4d4d';
+      const L = el('span'), R = el('span'); (v >= 0 ? R : L).append(g2); return el('span', { className: 'gapwrap' }, L, R); };
+    fill($('oc-rows'), ops, [
       COL.sym, COL.name, { f: 'session_date', fmt: fx.date },
-      { f: 'prev_close', fmt: fx.px }, { f: 'open', fmt: fx.px }, { f: 'high', fmt: fx.px }, { f: 'low', fmt: fx.px }, { f: 'close', fmt: fx.px },
+      { f: 'prev_close', fmt: (v) => fx.px(v) }, { f: 'open', fmt: (v) => fx.px(v) }, { f: 'high', fmt: (v) => fx.px(v) }, { f: 'low', fmt: (v) => fx.px(v) }, { f: 'close', fmt: (v) => fx.px(v) },
       { f: 'day_chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.day_chg_pct) },
-      { f: 'on24_px', fmt: (v, r) => fx.px(v) + (r.on24_time ? ' · ' + fx.time(r.on24_time) : ''), cls: 'nm' },
-      { f: 'indicated', fmt: fx.px, cls: (r) => fx.dir(r.gap) }, { f: 'gap', fmt: fx.chg, cls: (r) => fx.dir(r.gap) },
+      { f: 'fut_display', cls: 'l nm' }, { f: 'fut_last', fmt: (v, r) => fx.px(v) + (r.fut_time ? ' · ' + fx.time(r.fut_time) : ''), cls: 'nm' },
+      { f: 'indicated', fmt: (v) => fx.px(v), cls: (r) => fx.dir(r.gap) }, { f: 'gap', fmt: (v) => fx.chg(v), cls: (r) => fx.dir(r.gap) },
       { f: 'gap_pct', fmt: fx.pct, cls: (r) => fx.dir(r.gap_pct) }, { node: bar, cls: 'l' },
       { f: 'basis', cls: 'l' }, { f: 'as_of', fmt: (v) => (v ? fx.time(v) : '—') },
-    ], err.eq || err.clock);
+    ]);
 
-    // board tables
-    const sub = (syms) => (board ? pick(board, syms) : null);
-    fill($('idx-rows'), sub(C.groups.indices), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.open, COL.high, COL.low, COL.vol], err.eq);
-    fill($('mega-rows'), sub(C.groups.megacaps), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.vol], err.eq);
-    fill($('cmdty-rows'), sub(C.groups.commodities), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low], err.eq);
-    fill($('fx-rows'), sub(C.groups.fx), [COL.sym, COL.name, COL.last, COL.chg, COL.pct,
-      { f: 'chg_pct', fmt: (v, r) => (!v ? '—' : (r.symbol === 'UUP') === (v > 0) ? 'USD stronger' : 'USD weaker'),
-        cls: (r) => 'l ' + (!r.chg_pct ? 'flat' : (r.symbol === 'UUP') === (r.chg_pct > 0) ? 'up' : 'dn') }], err.eq);
-    const uup = board && board.find((r) => r.symbol === 'UUP');
-    $('dxy-last').textContent = uup ? fx.px(uup.last) : '—';
-    $('dxy-chg').textContent = uup ? fx.pct(uup.chg_pct) : '—'; $('dxy-chg').className = uup ? fx.dir(uup.chg_pct) : '';
+    // futures
+    $('futures-panel').hidden = !(g.futures || []).length;
+    fill($('fut-rows'), qs(m, g.futures), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.time]);
+
+    // tables
+    $('idx-sub').textContent = m.provider === 'alpaca' ? 'ETF proxies' : 'Cash indices';
+    fill($('idx-rows'), qs(m, g.indices), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.open, COL.high, COL.low, COL.ext, COL.vol]);
+    fill($('mega-rows'), qs(m, g.megacaps), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.ext, COL.vol]);
+    $('cmdty-sub').textContent = m.provider === 'alpaca' ? 'Futures-tracking ETFs' : 'Front-month futures';
+    fill($('cmdty-rows'), qs(m, g.commodities), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low]);
+
+    // FX
+    const fxq = qs(m, g.fx), dxy = fxq[0];
+    $('fx-sub').textContent = m.provider === 'alpaca' ? 'Currency ETFs (UUP ≈ DXY)' : 'ICE Dollar Index & spot FX';
+    $('dxy-label').textContent = dxy ? dxy.name + ' (' + dxy.display + ')' : 'Dollar Index';
+    $('dxy-last').textContent = dxy ? fx.px(dxy.last, dxy) : '—';
+    $('dxy-chg').textContent = dxy ? fx.pct(dxy.chg_pct) : '—'; $('dxy-chg').className = dxy ? fx.dir(dxy.chg_pct) : '';
+    const usd = (r) => (!r.chg_pct || !r.usd_up ? 0 : r.chg_pct * r.usd_up);
+    fill($('fx-rows'), fxq, [COL.sym, COL.name, COL.last, COL.chg, COL.pct,
+      { f: 'chg_pct', fmt: (v, r) => (usd(r) === 0 ? '—' : usd(r) > 0 ? 'USD stronger' : 'USD weaker'), cls: (r) => 'l ' + fx.dir(usd(r)) }]);
 
     // sectors heatmap
-    if (board) {
-      const secs = pick(board, C.groups.sectors).sort((a, b) => (b.chg_pct ?? -99) - (a.chg_pct ?? -99));
-      const mix = (v) => { if (v == null) return '#222'; const t = Math.min(1, Math.abs(v) / 2), to = v >= 0 ? [15, 138, 53] : [179, 38, 30];
-        return `rgb(${to.map((c) => Math.round(26 + (c - 26) * t)).join(',')})`; };
-      $('sector-heat').replaceChildren(...secs.map((r) => { const d2 = el('div', { className: 'bb-cell' },
-        el('span', { className: 's', textContent: r.symbol + ' ' + fx.pct(r.chg_pct) }), el('span', { className: 'n', textContent: C.names[r.symbol] }));
-        d2.style.background = mix(r.chg_pct); return d2; }));
-    }
+    const secs = qs(m, g.sectors).sort((a, b) => (b.chg_pct ?? -99) - (a.chg_pct ?? -99));
+    const mix = (v) => { if (v == null) return '#222'; const t = Math.min(1, Math.abs(v) / 2), to = v >= 0 ? [15, 138, 53] : [179, 38, 30];
+      return `rgb(${to.map((c) => Math.round(26 + (c - 26) * t)).join(',')})`; };
+    $('sector-heat').replaceChildren(...secs.map((r) => { const d = el('div', { className: 'bb-cell' },
+      el('span', { className: 's', textContent: r.display + ' ' + fx.pct(r.chg_pct) }), el('span', { className: 'n', textContent: r.name })); d.style.background = mix(r.chg_pct); return d; }));
 
-    // curve
-    const cv = d.curve;
-    fill($('curve-rows'), cv || null, [COL.sym, { f: 'bucket', cls: 'l' }, { f: 'duration', fmt: (v) => v.toFixed(1) }, COL.last,
-      { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'dy_bp', fmt: fx.bp, cls: (r) => fx.dir(r.dy_bp) }], err.eq);
-    const ief = cv && cv.find((r) => r.symbol === 'IEF'), shy = cv && cv.find((r) => r.symbol === 'SHY');
-    const slope = ief && shy ? Math.round((ief.dy_bp - shy.dy_bp) * 10) / 10 : null;
-    $('slope').textContent = slope == null ? '—' : fx.bp(slope) + ' bp'; $('slope').className = fx.dir(slope);
-    drawCurve($('curve-chart'), cv);
-    drawIntraday($('intraday'), d.intraday, err.bars);
-
-    $('foot').textContent = state.updated ? 'Last updated ' + state.updated.toLocaleTimeString() + (API.settings().refreshSec > 0 ? ` · auto-refresh every ${API.settings().refreshSec}s` : '') : '—';
+    renderCurve(m);
+    renderIntraday(m.intraday);
+    $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${s.refreshSec}s` : '') +
+      (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
   }
 
-  function drawCurve(box, data) {
-    if (!data || !data.length) { box.textContent = '—'; return; }
+  function renderCurve(m) {
+    const cv = m.curve || {}, box = $('curve-chart'), head = $('curve-head');
+    if (cv.kind === 'etf') {
+      $('curve-sub').textContent = 'ETF-implied daily move, bp';
+      $('curve-kpis').replaceChildren(el('div', null, el('span', { textContent: '2s–10s proxy (7–10Y minus 1–3Y)' }), el('b', { className: fx.dir(cv.slope), textContent: cv.slope == null ? '—' : fx.bp(cv.slope) + ' bp' })));
+      $('curve-legend').replaceChildren();
+      head.replaceChildren(el('tr', null, ...['ETF', 'Maturity', 'Duration', 'Last', 'Price %', 'Implied Δyield (bp)'].map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h }))));
+      fill($('curve-rows'), (cv.rows || []).map((r) => Object.assign({ display: r.symbol }, r)), [COL.sym, { f: 'bucket', cls: 'l' }, { f: 'duration', fmt: (v) => v.toFixed(1) }, COL.last,
+        { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'dy_bp', fmt: fx.bp, cls: (r) => fx.dir(r.dy_bp) }]);
+      $('curve-note').textContent = 'Alpaca has no Treasury yields, so moves are inferred from Treasury ETF prices: Δyield ≈ −price % ÷ duration.';
+      return drawBars(box, cv.rows || []);
+    }
+    const off = cv.official, liveQ = qs(m, cv.live);
+    $('curve-sub').textContent = off ? 'Official curve ' + fx.date(off.date) : 'Live yields';
+    const sp = cv.spread_2s10s;
+    $('curve-kpis').replaceChildren(
+      el('div', null, el('span', { textContent: '2s10s (live)' }), el('b', null, sp ? fx.bp(sp.value) + ' bp ' : '—', sp ? el('span', { className: fx.dir(sp.chg_bp), textContent: '(' + fx.bp(sp.chg_bp) + ')' }) : null)),
+      ...liveQ.filter((q) => q.symbol === '^TNX').map((q) => el('div', null, el('span', { textContent: 'US 10Y (live)' }), el('b', null, fx.px(q.last, q) + '% ', el('span', { className: fx.dir(q.chg_bp), textContent: fx.bp(q.chg_bp) + 'bp' })))));
+    head.replaceChildren(el('tr', null, ...['Tenor', 'Name', 'Yield %', 'Chg (bp)', 'Prev', 'Time'].map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h }))));
+    fill($('curve-rows'), liveQ, [COL.sym, COL.name, { f: 'last', fmt: (v, r) => fx.px(v, r) }, { f: 'chg_bp', fmt: fx.bp, cls: (r) => fx.dir(r.chg_bp) },
+      { f: 'prev_close', fmt: (v, r) => fx.px(v, r) }, COL.time], 'Live yields unavailable.');
+    $('curve-note').textContent = off ? `Curve: ${off.source}, close of ${fx.date(off.date)} vs ${fx.date(off.prev_date)} and ${fx.date(off.month_date)} (1 month). Live yields: Yahoo Finance (Cboe yield indices; 2Y from CBOT yield futures).` : 'Official curve unavailable in this snapshot.';
+    const L = [{ k: 'y', c: '#ffa028', lab: off ? fx.date(off.date) : '', w: 2 }, { k: 'prev_y', c: '#33ccff', lab: off ? fx.date(off.prev_date) : '', w: 1.2, dash: '4,3' }, { k: 'month_y', c: '#666', lab: off ? fx.date(off.month_date) : '', w: 1.2 }];
+    $('curve-legend').replaceChildren(...(off ? L : []).map((l) => el('li', null, Object.assign(el('i'), { style: `background:${l.c}` }), l.lab)));
+    if (!off || !off.points.length) { box.textContent = '—'; return; }
+    const pts = off.points, W = box.clientWidth || 400, H = 200, mg = { t: 10, r: 14, b: 22, l: 40 };
+    const ys = pts.flatMap((p) => [p.y, p.prev_y, p.month_y]).filter((v) => v != null), sc = nice(Math.min(...ys) - 0.05, Math.max(...ys) + 0.05, 5);
+    const xv = (yrs) => Math.sqrt(yrs), x0 = xv(pts[0].years), x1 = xv(pts[pts.length - 1].years);
+    const x = (yrs) => mg.l + (xv(yrs) - x0) / (x1 - x0) * (W - mg.l - mg.r), y = (v) => mg.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - mg.t - mg.b);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'U.S. Treasury yield curve by maturity' });
+    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(t), y2: y(t), stroke: '#222' })); svg.append(svgEl('text', { x: mg.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t.toFixed(2) + '%')); });
+    const show = new Set(W < 420 ? ['1M', '1Y', '2Y', '5Y', '10Y', '30Y'] : ['1M', '6M', '1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '20Y', '30Y']);
+    pts.forEach((p) => show.has(p.tenor) && svg.append(svgEl('text', { x: x(p.years), y: H - 6, 'text-anchor': 'middle' }, p.tenor)));
+    [...L].reverse().forEach((l) => { const ps = pts.filter((p) => p[l.k] != null);
+      svg.append(svgEl('path', { fill: 'none', stroke: l.c, 'stroke-width': l.w, 'stroke-dasharray': l.dash || '', d: ps.map((p, i) => (i ? 'L' : 'M') + x(p.years).toFixed(1) + ',' + y(p[l.k]).toFixed(1)).join('') })); });
+    pts.forEach((p) => svg.append(svgEl('circle', { cx: x(p.years), cy: y(p.y), r: 2.5, fill: '#ffa028' })));
+    const tip = el('div', { className: 'bb-tip', hidden: true });
+    svg.addEventListener('pointermove', (ev) => {
+      const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+      const p = pts.reduce((a, b) => (Math.abs(x(b.years) - px) < Math.abs(x(a.years) - px) ? b : a));
+      tip.replaceChildren(el('div', { textContent: p.tenor }), el('div', { textContent: `${fx.date(off.date)}: ${fx.px(p.y, { kind: 'yield' })}%` }),
+        el('div', { textContent: `Δ1d: ${fx.bp((p.y - p.prev_y) * 100)}bp · Δ1m: ${fx.bp((p.y - p.month_y) * 100)}bp` }));
+      tip.hidden = false; tip.style.left = Math.min(x(p.years) / W * box.clientWidth + 8, box.clientWidth - 190) + 'px'; tip.style.top = '6px';
+    });
+    svg.addEventListener('pointerleave', () => { tip.hidden = true; });
+    box.replaceChildren(svg, tip);
+  }
+
+  function drawBars(box, data) {
+    if (!data.length) { box.textContent = '—'; return; }
     const W = box.clientWidth || 400, H = 170, m = { t: 16, r: 10, b: 22, l: 36 };
     const ext = Math.max(1, ...data.map((d) => Math.abs(d.dy_bp))) * 1.2, sc = nice(-ext, ext, 5);
-    const y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
-    const bw = (W - m.l - m.r) / data.length, x = (i) => m.l + i * bw + bw * 0.175;
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Implied daily change in Treasury yield by maturity, basis points' });
-    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' }));
-      const tx = svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }); tx.textContent = t; svg.append(tx); });
+    const y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b), bw = (W - m.l - m.r) / data.length, x = (i) => m.l + i * bw + bw * 0.175;
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Implied daily change in Treasury yield by maturity' });
+    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t)); });
     data.forEach((d, i) => {
       svg.append(svgEl('rect', { x: x(i), width: bw * 0.65, y: y(Math.max(0, d.dy_bp)), height: Math.abs(y(d.dy_bp) - y(0)), fill: d.dy_bp >= 0 ? '#3fe36b' : '#ff4d4d' }));
-      const lv = svgEl('text', { x: x(i) + bw * 0.325, y: d.dy_bp >= 0 ? y(d.dy_bp) - 3 : y(d.dy_bp) + 11, 'text-anchor': 'middle', style: 'fill:#e8e8e8' }); lv.textContent = fx.bp(d.dy_bp); svg.append(lv);
-      const lb = svgEl('text', { x: x(i) + bw * 0.325, y: H - 6, 'text-anchor': 'middle' }); lb.textContent = d.bucket; svg.append(lb);
+      svg.append(svgEl('text', { class: 'lbl', x: x(i) + bw * 0.325, y: d.dy_bp >= 0 ? y(d.dy_bp) - 3 : y(d.dy_bp) + 11, 'text-anchor': 'middle' }, fx.bp(d.dy_bp)));
+      svg.append(svgEl('text', { x: x(i) + bw * 0.325, y: H - 6, 'text-anchor': 'middle' }, d.bucket));
     });
     box.replaceChildren(svg);
   }
 
-  function drawIntraday(box, data, failed) {
-    $('intra-date').textContent = data && data.session ? fx.date(data.session) + ' · ' + API.settings().intradayFeed.toUpperCase() : '—';
-    if (!data || !data.points.length) { box.textContent = failed ? 'Failed to load.' : '—'; return; }
-    const pts = data.points.filter((p) => p.pct != null);
-    const W = box.clientWidth || 400, H = 240, m = { t: 8, r: 12, b: 22, l: 44 };
-    const sc = nice(Math.min(0, ...pts.map((p) => p.pct)), Math.max(0, ...pts.map((p) => p.pct)), 6);
-    const x = (v) => m.l + (v - 240) / 960 * (W - m.l - m.r), y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Intraday % change from prior close for SPY, QQQ, DIA and IWM' });
-    svg.append(svgEl('rect', { x: x(570), width: x(960) - x(570), y: m.t, height: H - m.t - m.b, fill: '#1d1d1d' }));
-    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' }));
-      const tx = svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }); tx.textContent = t + '%'; svg.append(tx); });
-    for (let v = 240; v <= 1200; v += W < 420 ? 240 : 120) { const tx = svgEl('text', { x: x(v), y: H - 6, 'text-anchor': v >= 1200 ? 'end' : 'middle' }); tx.textContent = fx.hhmm(v); svg.append(tx); }
-    const bySym = {}; pts.forEach((p) => (bySym[p.symbol] = bySym[p.symbol] || []).push(p));
-    Object.entries(bySym).forEach(([sym, list]) => svg.append(svgEl('path', { fill: 'none', 'stroke-width': 1.5, stroke: C.lineColors[sym] || '#888',
-      d: list.map((p, i) => (i ? 'L' : 'M') + x(p.minute).toFixed(1) + ',' + y(p.pct).toFixed(1)).join('') })));
+  function renderIntraday(it) {
+    const box = $('intraday');
+    $('intra-title').textContent = it ? it.title : 'INTRADAY';
+    $('intra-sub').textContent = it && it.ref_time ? 'ref ' + fx.time(it.ref_time) + ' ET' : '';
+    const series = it ? it.series.filter((s) => s.points.length) : [];
+    $('intra-legend').replaceChildren(...series.map((s) => el('li', null, Object.assign(el('i'), { style: `background:${s.color}` }), s.display)),
+      it && it.shade ? el('li', null, Object.assign(el('i'), { style: 'background:#1d1d1d;height:10px' }), 'Cash session') : null);
+    if (!series.length) { box.textContent = state.loading ? 'Loading…' : '—'; return; }
+    const all = series.flatMap((s) => s.points), t0 = Math.min(...all.map((p) => p[0])), t1 = Math.max(...all.map((p) => p[0]));
+    const W = box.clientWidth || 400, H = 240, m = { t: 8, r: 14, b: 22, l: 46 };
+    const sc = nice(Math.min(0, ...all.map((p) => p[1])), Math.max(0, ...all.map((p) => p[1])), 6);
+    const x = (t) => m.l + (t - t0) / Math.max(1, t1 - t0) * (W - m.l - m.r), y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Intraday % change for index futures' });
+    if (it.shade) { const a = Math.max(t0, it.shade[0]), b = Math.min(t1, it.shade[1]); if (b > a) svg.append(svgEl('rect', { x: x(a), width: x(b) - x(a), y: m.t, height: H - m.t - m.b, fill: '#1d1d1d' })); }
+    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t + '%')); });
+    const step = (W < 420 ? 6 : 3) * 3600e3, first = Math.ceil(t0 / step) * step;
+    for (let t = first; t <= t1; t += step) svg.append(svgEl('text', { x: x(t), y: H - 6, 'text-anchor': x(t) > W - 30 ? 'end' : 'middle' }, fx.clock(t)));
+    series.forEach((s) => svg.append(svgEl('path', { fill: 'none', 'stroke-width': 1.5, stroke: s.color || '#888', d: s.points.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('') })));
     const cross = svgEl('line', { y1: m.t, y2: H - m.b, stroke: '#888', 'stroke-dasharray': '2,2', visibility: 'hidden' }); svg.append(cross);
     const tip = el('div', { className: 'bb-tip', hidden: true });
-    const mins = [...new Set(pts.map((p) => p.minute))].sort((a, b) => a - b);
     svg.addEventListener('pointermove', (ev) => {
-      const r = svg.getBoundingClientRect(), mv = 240 + ((ev.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * 960;
-      const near = mins.reduce((a, b) => (Math.abs(b - mv) < Math.abs(a - mv) ? b : a), mins[0]);
-      cross.setAttribute('x1', x(near)); cross.setAttribute('x2', x(near)); cross.setAttribute('visibility', 'visible');
-      tip.replaceChildren(el('div', { textContent: fx.hhmm(near) + ' ET' }), ...pts.filter((p) => p.minute === near).map((p) => {
-        const e = el('div', { textContent: `${p.symbol} ${fx.px(p.close)}  ${fx.pct(p.pct)}` }); e.style.color = C.lineColors[p.symbol]; return e; }));
-      tip.hidden = false; tip.style.left = Math.min(x(near) / W * box.clientWidth + 10, box.clientWidth - 160) + 'px'; tip.style.top = '8px';
+      const r = svg.getBoundingClientRect(), tv = t0 + ((ev.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * (t1 - t0);
+      const near = (s) => s.points.reduce((a, b) => (Math.abs(b[0] - tv) < Math.abs(a[0] - tv) ? b : a));
+      const ref = near(series[0]); cross.setAttribute('x1', x(ref[0])); cross.setAttribute('x2', x(ref[0])); cross.setAttribute('visibility', 'visible');
+      tip.replaceChildren(el('div', { textContent: fx.time(ref[0]) + ' ET' }), ...series.map((s) => { const p = near(s); const e = el('div', { textContent: `${s.display} ${fx.px(p[2])}  ${fx.pct(p[1])}` }); e.style.color = s.color; return e; }));
+      tip.hidden = false; tip.style.left = Math.min(x(ref[0]) / W * box.clientWidth + 10, box.clientWidth - 170) + 'px'; tip.style.top = '8px';
     });
     svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); });
     box.replaceChildren(svg, tip);
@@ -182,30 +229,11 @@
   let busy = false, timer = null;
   async function refresh() {
     if (busy) return;
-    if (!API.hasCredentials()) { $('error').hidden = false; $('error').textContent = 'Welcome! Tap ⚙ SETTINGS and paste your Alpaca API key ID and secret to load market data. Free paper-trading keys work: alpaca.markets → API Keys.'; openSettings(); return; }
-    busy = true; $('btn-refresh').classList.add('spin');
-    const s = API.settings(), g = C.groups;
-    const eqSyms = [...new Set(Object.values(g).flat())];
-    const job = async (k, fn) => { try { const v = await fn(); state.errors[k] = null; return v; } catch (e) { state.errors[k] = e.message; return undefined; } };
-    const [snaps, over, clock, bars] = await Promise.all([
-      job('eq', () => API.snapshots(eqSyms, s.feed)),
-      job('overnight', () => API.snapshots(C.openSymbols, 'overnight')),
-      job('clock', () => API.clock()),
-      job('bars', () => API.bars(C.openSymbols, s.intradayFeed, 5)),
-    ]);
-    if (state.errors.overnight) state.errors.overnight = null; // optional: plan may not include the overnight feed
-    if (clock) state.data.clock = clock;
-    if (snaps) {
-      const flat = K.flatten(snaps);
-      state.data.flat = flat;
-      state.data.board = K.board(flat);
-      state.data.curve = K.curve(flat, C.treasuryBuckets);
-    }
-    if (over) state.data.overnight = K.flatten(over);
-    if (state.data.flat && state.data.clock) state.data.openings = K.openings(state.data.flat, state.data.overnight || [], state.data.clock, C.openSymbols);
-    if (bars) state.data.intraday = K.intraday(bars);
-    state.updated = new Date();
-    busy = false; $('btn-refresh').classList.remove('spin');
+    const s = API.settings(), P = PROVIDERS[s.provider] || PROVIDERS.snapshot;
+    busy = true; state.loading = true; $('btn-refresh').classList.add('spin');
+    try { state.model = await P.load(); state.error = null; state.updated = new Date(); }
+    catch (e) { state.error = e.message; if (e.needsKeys) openSettings(); }
+    busy = false; state.loading = false; $('btn-refresh').classList.remove('spin');
     render();
   }
   function schedule() {
@@ -215,22 +243,23 @@
   }
 
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form');
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'];
+  const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
+  form.elements.provider.addEventListener('change', syncForm);
   function openSettings() {
     const s = API.settings();
-    ['keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshSec', 'mode'].forEach((k) => { form.elements[k].value = s[k] ?? ''; });
-    $('conn-note').textContent = API.proxyAvailable
-      ? 'Local server detected' + (API.proxyHasKeys ? ' — it holds API keys, so keys here are optional.' : '.')
-      : location.protocol === 'file:' ? 'Opened as a file: direct connection only. If data fails to load, run the local server (see README).' : 'No local server detected: direct connection.';
+    FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
+    $('conn-note').textContent = API.proxyAvailable ? 'Local server detected' + (API.proxyHasKeys ? ': it holds API keys, so keys here are optional.' : '.') : '';
+    syncForm();
     if (!dlg.open) dlg.showModal();
   }
   dlg.addEventListener('close', () => {
     if (dlg.returnValue === 'clear') { const s = API.settings(); delete s.keyId; delete s.secret; API.save(s); return; }
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
-    ['keyId', 'secret', 'env', 'feed', 'intradayFeed', 'mode'].forEach((k) => { s[k] = form.elements[k].value.trim(); });
+    FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });
     s.refreshSec = Math.max(0, +form.elements.refreshSec.value || 0);
-    API.save(s); schedule(); refresh();
+    API.save(s); schedule(); state.model = null; render(); refresh();
   });
   $('btn-settings').addEventListener('click', openSettings);
   $('btn-refresh').addEventListener('click', refresh);
@@ -238,7 +267,6 @@
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-
   render();
   API.detectProxy().then(() => { schedule(); refresh(); });
 })();

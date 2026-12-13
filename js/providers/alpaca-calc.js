@@ -80,7 +80,7 @@ window.MM_CALC = (() => {
       const pr = mine.filter((r) => r.date === prev && reg(r)), tr = mine.filter((r) => r.date === d && reg(r));
       const base = pr.length ? pr[pr.length - 1].c : tr.length ? tr[0].o : null;
       return mine.filter((r) => r.date === d && r.min >= 240 && r.min < 1200)
-        .map((r) => ({ symbol: sym, minute: r.min, close: r.c, pct: base ? Math.round((r.c / base - 1) * 10000) / 100 : null }));
+        .map((r) => ({ symbol: sym, t: Date.parse(r.t), minute: r.min, regular: reg(r), close: r.c, pct: base ? Math.round((r.c / base - 1) * 10000) / 100 : null }));
     });
     return { session: d, points };
   }

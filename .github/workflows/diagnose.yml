@@ -8,9 +8,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch site files
         run: |
-          for p in "" css/style.css js/app.js js/api.js manifest.webmanifest sw.js dist/markets-monitor.html; do
+          for p in "" css/style.css js/app.js js/providers/snapshot.js data/market.json manifest.webmanifest sw.js dist/markets-monitor.html; do
             curl -s -o /dev/null -w "%{http_code} /$p\n" "https://jestersdevils.github.io/bbg-board/$p"
           done
+      - name: Snapshot freshness
+        run: curl -s https://jestersdevils.github.io/bbg-board/data/market.json | python3 -c "import json,sys;d=json.load(sys.stdin);print('generated',d['generated_at'],'quotes',len(d['quotes']),'errors',d['errors'][:10])"
       - name: CORS preflight to Alpaca
         run: |
           for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do

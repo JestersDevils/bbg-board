@@ -68,3 +68,7 @@ dialog .bb-h { background:#ffa028; color:#000; font-weight:700; padding:4px 8px;
 dialog button { font:inherit; background:#111; color:#ffa028; border:1px solid #ffa028; padding:4px 10px; cursor:pointer; }
 dialog button.primary { background:#ffa028; color:#000; }
 .bb-note { color:#8a8a8a; }
+.bb-form .bb-form { padding:0; }
+.bb-form.hide-alpaca .alpaca-only { display:none; }
+.bb-chart .lbl { fill:#e8e8e8; }
+.stale { color:#ffcc00; }

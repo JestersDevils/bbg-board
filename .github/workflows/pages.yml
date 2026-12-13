@@ -1,9 +1,14 @@
-# Publishes the app to GitHub Pages on every push to main.
+# Builds the site, fetches free market data (Yahoo Finance via yfinance, U.S. Treasury, NYSE calendar)
+# into data/market.json, and deploys everything to GitHub Pages.
+# Runs on every push to main, every 10 minutes Sunday–Friday (GitHub may start scheduled runs a few
+# minutes late), and on demand from the Actions tab.
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '*/10 * * * 0-5'
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,21 +16,31 @@ permissions:
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - run: pip install -r tools/requirements.txt
       - name: Build single-file copy
         run: node tools/build.js
-      - name: Stage site (static files only)
+      - name: Stage site
         run: |
-          mkdir _site
+          mkdir -p _site/data
           cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons dist _site/
+      - name: Fetch market data
+        continue-on-error: true
+        run: python tools/fetch_data.py _site/data/market.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -4,41 +4,34 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 
 **Panels:** US equity indices · S&P sectors heatmap · mega-caps · open/close with **indicated open** (futures proxy) · intraday chart · Treasury curve move · Dollar Index & FX · major commodities. Auto-refreshes every 60 seconds (adjustable).
 
-## 1. Get Alpaca API keys (free)
-1. Sign up at https://alpaca.markets. A paper-trading account is enough.
-2. In the dashboard, open **API Keys** and generate a key ID and secret.
-3. The app only reads market data. It never places orders.
+## Data sources
 
-## 2. Run it. Pick one way:
+| Source | What it supplies | Key needed? |
+|---|---|---|
+| **Free snapshot (default)**: Yahoo Finance via [yfinance](https://github.com/ranaroussi/yfinance), the [U.S. Treasury daily par yield curve](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve), and the NYSE calendar via [pandas_market_calendars](https://github.com/rsheftel/pandas_market_calendars) | Cash indices (SPX, NDX, INDU, RTY, VIX), **index futures** (ES, NQ, YM, RTY, TY, US), **ICE Dollar Index (DXY)** and FX pairs, **commodity futures** (CL, CO, NG, RB, HO, GC, SI, HG, PL, corn, wheat, soybeans), **live Treasury yields** (3M, 2Y, 5Y, 10Y, 30Y), the **official 1M–30Y curve**, sectors and mega-caps | No |
+| **Alpaca** (optional, in Settings) | Stock and ETF prices only. Futures, yields and DXY become ETF proxies | Free Alpaca keys |
 
-### A. Easiest: open the single file
-Double-click `dist/markets-monitor.html`, then click **⚙ SETTINGS** and paste your keys.
-If the panels show a *Network/CORS error*, your browser is blocking direct calls to Alpaca. Use option B.
+**How the free snapshot works:** browsers can't call Yahoo directly because it blocks cross-site requests. Instead, the GitHub Action in `.github/workflows/pages.yml` runs `tools/fetch_data.py` about every 10 minutes, Sunday to Friday. It publishes `data/market.json` together with the site, and the app reads that file. Each device needs no keys and no setup. Expect data about 10–25 minutes behind the market: up to 10 minutes from the schedule, plus 10–15 minutes of exchange delay on Yahoo. Yahoo data is unofficial and for personal use. GitHub pauses scheduled workflows in repos with no activity for 60 days, so push any commit to restart them.
 
-### B. Local server (most reliable; also serves phones and tablets on your Wi-Fi)
-Needs **Node.js** (https://nodejs.org) or **Python 3** (https://python.org). No packages to install.
+**Indicated open:** last cash close × (futures now ÷ futures at that 4pm close). It pairs ES with the S&P 500, NQ with the Nasdaq 100, YM with the Dow and RTY with the Russell 2000. Once the market opens, the table shows the actual open vs the prior close.
 
-- **Windows:** double-click `start-windows.bat`
-- **Mac/Linux:** run `./start-mac-linux.sh`
-- Or run `node server/server.js` or `python server/server.py` yourself
+## Run it
 
-Then browse to http://localhost:8080.
+**Online:** https://jestersdevils.github.io/bbg-board/ works on any device. On Android, use Chrome ⋮ → *Install app*. On iPhone, use Safari Share → *Add to Home Screen*.
 
-**Use it on your phone or tablet:** start the server with `--lan`, for example `start-windows.bat --lan` or `node server/server.js --lan`. Then open the address it prints (such as `http://192.168.1.20:8080`) on any device on the same Wi-Fi.
-Optional: set the environment variables `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY` before starting. The server then supplies the keys and other devices don't need them. **Only do that on a network you trust.**
+**On your PC:** double-click `start-windows.bat` (Windows) or run `./start-mac-linux.sh` (Mac/Linux). Both need Node.js or Python 3. Without a local data file, the app loads the snapshot from the online site. For fresher data, generate the file yourself with `pip install -r tools/requirements.txt` and then `python tools/fetch_data.py data/market.json`.
 
-### C. Host it (GitHub Pages or any static host)
-Push this folder to a GitHub repo, then enable **Settings → Pages → Deploy from branch**. Open the Pages URL on any device and enter keys in Settings. This works if your browser allows direct calls to Alpaca (see A). The `server/` folder isn't used there.
+**Phones and tablets on your Wi-Fi:** start the server with `--lan`, for example `start-windows.bat --lan`.
 
-### Install as an app
-When the app is served over http(s), as in B or C:
-- **Chrome/Edge:** use the install icon in the address bar.
-- **iPhone/iPad Safari:** Share → *Add to Home Screen*.
-- **Android Chrome:** ⋮ → *Install app*.
+**Single file:** `dist/markets-monitor.html` also reads the online snapshot.
+
+### Alpaca (optional)
+Sign up at https://alpaca.markets. A paper-trading account is enough. Create API keys, then choose **Settings → Data source → Alpaca** and paste them. If a browser blocks direct calls, use the local server.
 
 ## Settings
 | Setting | Notes |
 |---|---|
+| Data source | Free snapshot (default) or Alpaca |
 | Quote feed | *Consolidated, 15-min delayed* (free, default) · *IEX real-time* (free, IEX volume only) · *SIP real-time* (paid Alpaca data plan) |
 | Intraday chart feed | IEX (free) or SIP (paid) |
 | Account | Paper or Live: only the market clock uses this |
@@ -46,24 +39,28 @@ When the app is served over http(s), as in B or C:
 
 Keys are saved only in that browser's localStorage. **CLEAR KEYS** removes them.
 
-## How the numbers are derived
-Alpaca's stock data has no futures, index levels, ICE Dollar Index or Treasury yields, so the app uses clearly labeled ETF proxies:
-- **Futures / indicated open:** SPY, QQQ, DIA, IWM trading after the 4pm close (after-hours, the 24-hour overnight venue, or pre-market). Indicated open = latest such trade; gap = vs the 4pm close. Once the market opens, the table shows the actual open vs the prior close.
-- **Treasury curve:** SHY, IEI, IEF, TLH, TLT. Implied Δyield (bp) ≈ −price % ÷ duration × 100. The durations are approximations in `js/config.js`, and the short end is noisy.
-- **Dollar Index:** UUP. **FX:** FXE, FXY, FXB, FXC, FXF.
-- **Commodities:** GLD, SLV, PPLT, CPER, USO, BNO, UNG, UGA, CORN, WEAT, DBA, DBC.
+## Alpaca mode: ETF proxies
+Alpaca's stock data has no futures, index levels, DXY or yields. In Alpaca mode:
+- Futures are SPY, QQQ, DIA and IWM trading in extended hours and on the 24-hour venue.
+- The Treasury curve comes from Treasury ETFs: Δyield ≈ −price % ÷ duration.
+- The Dollar Index is UUP, and FX uses currency ETFs.
+- Commodities use commodity ETFs.
 
-Edit symbols, names and durations in `js/config.js`.
+Alpaca symbol lists live in `js/config.js`. Snapshot symbols live in `tools/fetch_data.py`.
 
 ## Files
 ```
 index.html            app page (multi-file version)
 css/style.css         styles
 js/config.js          symbols, names, durations, defaults
-js/api.js             Alpaca REST calls (direct or via local server)
-js/calc.js            derived numbers (changes, indicated open, curve, intraday)
 js/app.js             rendering, settings, refresh
+js/providers/snapshot.js   reads the free market.json snapshot
+js/providers/alpaca*.js    optional Alpaca source (REST calls + derived numbers)
+tools/fetch_data.py   builds market.json (Yahoo via yfinance, U.S. Treasury, NYSE calendar)
+tools/requirements.txt  Python packages for fetch_data.py
 manifest.webmanifest  PWA manifest      sw.js  offline app shell
+.github/workflows/pages.yml     builds data + deploys Pages (every 10 min)
+.github/workflows/diagnose.yml  manual live-site check
 icons/                app icons
 server/server.js      local server + Alpaca forwarder (Node, no dependencies)
 server/server.py      same in Python
