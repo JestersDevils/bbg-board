@@ -303,6 +303,9 @@ def main(out):
     evs = (data.get('calendar') or {}).get('events', []); fwd = data.get('fedwatch') or {}
     print(f"calendar: {len(evs)} events, {sum(1 for e in evs if e.get('actual'))} with actual, {sum(1 for e in evs if e.get('surprise'))} vs forecast; "
           f"fedwatch: {len(fwd.get('meetings', []))} meetings, contracts priced {sum(1 for c in fwd.get('contracts', []) if c.get('price'))}")
+    for r_ in (data.get('fairvalue') or {}).get('rows', [])[:1]:
+        print(f"fairvalue {r_['fut_display']}: fut {r_['fut_last']} cash {r_['cash']} ({r_['cash_basis']}) prem {r_['premium']} FV {r_['fair_value']} "
+              f"prem-FV {r_['prem_vs_fv']} FV-open {r_.get('fv_open')} ratio-open {r_.get('ratio_open')} exp {r_['expiry']} q {r_['div_yield']} r {data['fairvalue']['rate']}")
     print(f'wrote {out}: {len(quotes)} quotes, {len(openings)} openings, curve={"official" in curve}, errors={len(ERRORS)}')
     for e in ERRORS[:20]: print('  !', e)
 
