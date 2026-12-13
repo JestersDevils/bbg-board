@@ -169,17 +169,14 @@ def third_friday(y, m):
     d = pd.Timestamp(year=y, month=m, day=1)
     return d + pd.Timedelta(days=(4 - d.weekday()) % 7 + 14)
 
-def front_expiry(today):
-    """Quarterly equity index futures expire the 3rd Friday of Mar/Jun/Sep/Dec; Yahoo's continuous
-    symbol rolls on the CME roll date, 8 days before expiry."""
-    y, m = today.year, today.month
-    for _ in range(6):
-        if m % 3 == 0:
-            exp = third_friday(y, m)
-            if today < exp - pd.Timedelta(days=8): return exp
+def quarter_expiries(today):
+    """The next two quarterly expiries (3rd Friday of Mar/Jun/Sep/Dec) on or after today."""
+    out, y, m = [], today.year, today.month
+    while len(out) < 2:
+        if m % 3 == 0 and third_friday(y, m) >= today: out.append(third_friday(y, m))
         m += 1
         if m > 12: m, y = 1, y + 1
-    return None
+    return out
 
 def div_yields():
     out = dict(DIV_YIELD)
@@ -194,7 +191,7 @@ def div_yields():
 
 def build_fairvalue(openings, quotes, clk):
     today = NOW.tz_convert(ET).normalize().tz_localize(None)
-    exp = front_expiry(today)
+    exps = quarter_expiries(today)
     irx = (quotes.get('^IRX') or {}).get('last')
     r = irx if irx else 4.0
     q = div_yields()
@@ -205,9 +202,14 @@ def build_fairvalue(openings, quotes, clk):
         live = o.get('mode') == 'live'
         S = (quotes.get(idx) or {}).get('last') if live else o.get('close')
         F = fq.get('last')
-        if not S or not F or exp is None: continue
-        days = (exp - today).days
-        carry = (r - q.get(idx, 0)) / 100 * days / 360
+        if not S or not F: continue
+        # Which contract does Yahoo's continuous symbol track? It rolls around the CME roll date but not exactly,
+        # so pick the expiry whose fair value best matches the basis observed at the last 4pm close (or now, if open).
+        ref_basis = (F - S) if live or not o.get('fut_ref') else (o['fut_ref'] - S)
+        cy = lambda e: (r - q.get(idx, 0)) / 100 * max(0, (e - today).days) / 360
+        exp = min(exps, key=lambda e: abs(S * cy(e) - ref_basis))
+        days = max(0, (exp - today).days)
+        carry = cy(exp)
         fvp = S * carry
         row = {'symbol': idx, 'display': o['display'], 'name': o['name'], 'fut_symbol': fut, 'fut_display': o['fut_display'],
                'fut_last': F, 'fut_chg': fq.get('chg'), 'fut_chg_pct': fq.get('chg_pct'), 'fut_time': fq.get('time'),
@@ -223,7 +225,7 @@ def build_fairvalue(openings, quotes, clk):
     return {'rate': r, 'rate_src': '13-week T-bill (^IRX)' if irx else 'assumed 4.00%', 'cash_open': bool(clk['is_open']), 'rows': rows,
             'vix': {'symbols': [s for s in ('^VIX', '^VIX9D', '^VIX3M', '^VVIX') if s in quotes], 'term_ratio': term,
                     'term_state': None if term is None else ('backwardation (stress)' if term > 1 else 'contango (calm)')},
-            'method': 'Fair value = cash index x (T-bill rate - dividend yield) x days to expiry / 360. Premium = futures - cash; '
+            'method': 'Fair value = cash index x (T-bill rate - dividend yield) x days to expiry / 360 (contract matched from the observed basis). Premium = futures - cash; '
                       'futures above cash + fair value point to a higher open. With the cash market closed, FV-implied open = futures / (1 + carry).'}
 
 # ---- Treasury curve ----------------------------------------------------------------------
