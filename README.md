@@ -96,3 +96,13 @@ the Nasdaq economic calendar when it answers automated requests, otherwise from 
 
 ### Expected cash open
 The Futures table shows each index future's cash index, last cash close, expected (indicated) cash open and gap.
+
+### Index futures · VIX · fair value
+ES/NQ/YM/RTY with their cash index, premium (futures − cash), fair value = cash × (T-bill rate − dividend yield) ×
+days to expiry / 360, and premium minus fair value. With the cash market closed it shows the fair-value-implied open
+(futures ÷ (1 + carry)) and gap. Below: VIX, VIX9D, VIX3M, VVIX and the VIX/VIX3M term-structure ratio.
+
+### Arranging windows
+Drag a window by ⠿ on its title bar (mouse or touch; arrow keys on a focused ⠿ also move it), ⇔ toggles full width,
+✕ closes it. ▦ WINDOWS reopens closed windows, reorders them, adds watchlist windows (any instruments in the feed)
+and resets the layout. The layout is saved in this browser.

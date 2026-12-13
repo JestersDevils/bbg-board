@@ -108,6 +108,30 @@ dialog button.primary { background:#ffa028; color:#000; }
 .surp { font-weight:bold; }
 .bb td.dim { color:var(--bb-dim); }
 .bb-fw .bb-chart { min-height:190px; }
+/* window manager */
+.bb-panel.bb-closed { display:none !important; }
+.bb-h .bb-wc { display:flex; gap:2px; margin-left:auto; flex:none; }
+.bb-h { flex-wrap:nowrap; }
+.bb-h > span:first-of-type { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.bb-h small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; text-align:right; flex:1 1 auto; }
+.bb .bb-h button.wb { background:transparent; color:#000; border:0; padding:0 5px; font-size:13px; line-height:1.2; cursor:pointer; }
+.bb .bb-h button.wb:hover { background:#000; color:var(--bb-amber); }
+.bb .bb-h .grip { cursor:grab; touch-action:none; user-select:none; padding:0 6px 0 0; font-size:14px; }
+.bb-panel.dragging { outline:2px dashed var(--bb-amber); opacity:.75; }
+body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:none; }
+.bb-panel.bb-flash { animation: bbflash 1.2s ease-out; }
+@keyframes bbflash { from { box-shadow:0 0 0 3px var(--bb-amber); } to { box-shadow:0 0 0 0 transparent; } }
+.bb-wlist { list-style:none; margin:0; padding:0; max-height:42vh; overflow:auto; border:1px solid var(--bb-line); }
+.bb-wlist li { display:flex; align-items:center; gap:6px; padding:3px 6px; border-bottom:1px solid #1a1a1a; }
+.bb-wlist li.off span { color:var(--bb-dim); text-decoration:line-through; }
+.bb-wlist li span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bb-wlist button { padding:0 6px; }
+.bb-new { border:1px solid var(--bb-line); padding:6px; margin:0; }
+.bb-new legend { color:var(--bb-amber); }
+.bb-pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:2px 8px; max-height:30vh; overflow:auto; font-size:12px; }
+.bb-pick h4 { grid-column:1/-1; margin:6px 0 0; color:var(--bb-amber); font-weight:400; font-size:11px; }
+.bb-pick label { display:flex; gap:4px; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-direction:row; }
+#windows { max-width:min(720px,96vw); width:100%; }
 </style>
 </head>
 <body>
@@ -118,6 +142,7 @@ dialog button.primary { background:#ffa028; color:#000; }
     <span class="bb-meta" id="meta">Times ET</span>
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
+      <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
       <button id="btn-settings" title="Settings">⚙ SETTINGS</button>
     </span>
   </header>
@@ -125,8 +150,8 @@ dialog button.primary { background:#ffa028; color:#000; }
   <p class="bb-take" id="takeaway">—</p>
   <div class="bb-tape" id="tape"></div>
 
-  <div class="bb-grid">
-    <section class="bb-panel wide">
+  <div class="bb-grid" id="grid">
+    <section class="bb-panel wide" id="oc-panel">
       <h2 class="bb-h"><span>OPEN / CLOSE · <span id="oc-mode">INDICATED OPEN</span></span><small id="oc-sub">Cash index vs futures</small></h2>
       <div class="bb-body bb-tw">
         <table><thead><tr>
@@ -185,25 +210,27 @@ dialog button.primary { background:#ffa028; color:#000; }
       <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th><th>Cash index</th><th>Cash close</th><th id="fut-open-h">Exp. cash open</th><th>Gap</th><th>Gap %</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
     </section>
 
-    <section class="bb-panel">
-      <h2 class="bb-h"><span id="intra-title">INTRADAY</span><small id="intra-sub">—</small></h2>
+    <section class="bb-panel wide" id="ifv-panel">
+      <h2 class="bb-h"><span>INDEX FUTURES · VIX · FAIR VALUE</span><small id="ifv-sub">—</small></h2>
       <div class="bb-body">
-        <ul class="bb-legend" id="intra-legend"></ul>
-        <div class="bb-chart" id="intraday"></div>
+        <div class="bb-kpi" id="ifv-kpis"></div>
+        <div class="bb-tw"><table><thead id="ifv-head"></thead><tbody id="ifv-rows"></tbody></table></div>
+        <div class="bb-tw"><table><thead><tr><th>Vol index</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th></tr></thead><tbody id="vix-rows"></tbody></table></div>
+        <p class="bb-note" id="ifv-note"></p>
       </div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="indices-panel">
       <h2 class="bb-h"><span>US EQUITY INDICES</span><small id="idx-sub"></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>Open</th><th>High</th><th>Low</th><th>Ext</th><th>Volume</th></tr></thead><tbody id="idx-rows"></tbody></table></div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="sectors-panel">
       <h2 class="bb-h"><span>S&amp;P SECTORS · % CHG</span><small>SPDR sector ETFs</small></h2>
       <div class="bb-body"><div class="bb-heat" id="sector-heat"></div></div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="curve-panel">
       <h2 class="bb-h"><span>TREASURY CURVE</span><small id="curve-sub">—</small></h2>
       <div class="bb-body">
         <div class="bb-kpi" id="curve-kpis"></div>
@@ -214,7 +241,7 @@ dialog button.primary { background:#ffa028; color:#000; }
       </div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="fx-panel">
       <h2 class="bb-h"><span>US DOLLAR &amp; FX</span><small id="fx-sub"></small></h2>
       <div class="bb-body bb-tw">
         <div class="bb-kpi"><div><span id="dxy-label">Dollar Index</span><b><span id="dxy-last">—</span> <span id="dxy-chg">—</span></b></div></div>
@@ -222,12 +249,12 @@ dialog button.primary { background:#ffa028; color:#000; }
       </div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="commodities-panel">
       <h2 class="bb-h"><span>MAJOR COMMODITIES</span><small id="cmdty-sub"></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Commodity</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th></tr></thead><tbody id="cmdty-rows"></tbody></table></div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="megacaps-panel">
       <h2 class="bb-h"><span>MEGA-CAP LEADERS</span><small></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Ext</th><th>Volume</th></tr></thead><tbody id="mega-rows"></tbody></table></div>
     </section>
@@ -268,6 +295,21 @@ dialog button.primary { background:#ffa028; color:#000; }
   </form>
 </dialog>
 
+<dialog id="windows">
+  <form method="dialog">
+    <h2 class="bb-h"><span>WINDOWS</span><small>drag a window by ⠿ on its title bar, or use the arrows here</small></h2>
+    <div class="bb-form">
+      <ul class="bb-wlist" id="wlist"></ul>
+      <fieldset class="bb-new"><legend>Add a watchlist window</legend>
+        <label>Title<input id="nw-title" placeholder="My watchlist" maxlength="40"></label>
+        <div class="bb-pick" id="nw-syms"></div>
+        <p class="bb-note">Pick any instruments in the current data feed. Edit later with ✎ on the window.</p>
+        <button type="button" id="nw-add" class="primary">+ ADD WATCHLIST</button>
+      </fieldset>
+      <div class="bb-form-actions"><button type="button" id="w-reset">RESET LAYOUT</button><button value="close" class="primary">DONE</button></div>
+    </div>
+  </form>
+</dialog>
 <script>
 // Symbols, names and fixed assumptions. Edit freely.
 window.MM_CONFIG = {
@@ -536,6 +578,194 @@ window.MM_SNAPSHOT = {
 };
 </script>
 <script>
+// Window manager: drag to reorder, close, widen/narrow, reopen, and add watchlist windows.
+// Layout is saved in this browser (localStorage 'mm.layout.v1').
+(() => {
+  const KEY = 'mm.layout.v1';
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) Object.assign(e, props); e.append(...kids.filter((k) => k != null)); return e; };
+  const grid = $('grid');
+  const builtin = [...grid.querySelectorAll(':scope > .bb-panel')];
+  const defaults = { order: builtin.map((p) => p.id), wide: Object.fromEntries(builtin.map((p) => [p.id, p.classList.contains('wide')])) };
+  let L = load(), model = null;
+
+  function load() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { s = {}; }
+    return { order: Array.isArray(s.order) ? s.order : [], closed: Array.isArray(s.closed) ? s.closed : [], wide: s.wide || {}, custom: Array.isArray(s.custom) ? s.custom : [] };
+  }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(L)); } catch (e) { /* storage full or blocked */ } };
+  const panels = () => [...grid.querySelectorAll(':scope > .bb-panel')];
+  const title = (p) => { const s = p.querySelector('.bb-h > span'); return (s ? s.textContent : p.id).replace(/\s+/g, ' ').trim(); };
+  const relayout = () => window.dispatchEvent(new Event('resize'));   // charts re-measure their width
+
+  // ---------- custom watchlist windows ----------
+  function makeCustom(c) {
+    const sec = el('section', { className: 'bb-panel', id: c.id });
+    sec.dataset.custom = '1';
+    sec.append(el('h2', { className: 'bb-h' }, el('span', { textContent: (c.title || 'WATCHLIST').toUpperCase() }), el('small', { textContent: c.symbols.length + ' instruments' })),
+      el('div', { className: 'bb-body bb-tw' }, el('table', null,
+        el('thead', null, el('tr', null, ...['Symbol', 'Name', 'Last', 'Chg', '%Chg', 'High', 'Low', 'Time'].map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h })))),
+        el('tbody'))));
+    return sec;
+  }
+  const nf = (v, d) => (v == null || Number.isNaN(+v) ? '—' : (+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const dec = (q) => (q.kind === 'yield' ? 3 : Math.abs(q.last) < 10 ? 4 : 2);
+  const dir = (v) => (v == null || +v === 0 ? 'flat' : v > 0 ? 'up' : 'dn');
+  const tm = (t) => (t ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(t)) : '—');
+  function renderCustom() {
+    L.custom.forEach((c) => {
+      const sec = $(c.id); if (!sec) return;
+      sec.querySelector('.bb-h > span').textContent = (c.title || 'WATCHLIST').toUpperCase();
+      const tb = sec.querySelector('tbody'), q = (model && model.quotes) || {};
+      const rows = c.symbols.map((s) => q[s]).filter(Boolean);
+      sec.querySelector('.bb-h small').textContent = model ? rows.length + ' of ' + c.symbols.length + ' in feed' : '';
+      if (!rows.length) { tb.replaceChildren(el('tr', null, el('td', { className: 'msg', colSpan: 8, textContent: model ? 'None of these instruments are in the current data feed. Edit with ✎.' : 'Loading…' }))); return; }
+      tb.replaceChildren(...rows.map((r) => {
+        const d = dec(r), y = r.kind === 'yield';
+        return el('tr', null, el('td', { className: 'sym', textContent: r.display || r.symbol }), el('td', { className: 'nm', textContent: r.name || '' }),
+          el('td', { textContent: nf(r.last, d) }),
+          el('td', { className: dir(y ? r.chg_bp : r.chg), textContent: y ? (r.chg_bp == null ? '—' : (r.chg_bp > 0 ? '+' : '') + nf(r.chg_bp, 1) + 'bp') : (r.chg > 0 ? '+' : '') + nf(r.chg, d) }),
+          el('td', { className: dir(r.chg_pct), textContent: r.chg_pct == null ? '—' : (r.chg_pct > 0 ? '+' : '') + nf(r.chg_pct, 2) + '%' }),
+          el('td', { textContent: nf(r.high, d) }), el('td', { textContent: nf(r.low, d) }), el('td', { textContent: tm(r.time) }));
+      }));
+    });
+  }
+
+  // ---------- title-bar controls ----------
+  function decorate(p) {
+    const h = p.querySelector('.bb-h'); if (!h || h.querySelector('.bb-wc')) return;
+    const grip = el('button', { type: 'button', className: 'wb grip', textContent: '⠿', title: 'Drag to move this window' });
+    grip.setAttribute('aria-label', 'Move ' + title(p));
+    h.prepend(grip);
+    const wc = el('span', { className: 'bb-wc' });
+    if (p.dataset.custom) wc.append(el('button', { type: 'button', className: 'wb', textContent: '✎', title: 'Edit watchlist', onclick: () => openManager(p.id) }));
+    wc.append(el('button', { type: 'button', className: 'wb', textContent: '⇔', title: 'Toggle full width', onclick: () => toggleWide(p) }),
+      el('button', { type: 'button', className: 'wb', textContent: '✕', title: 'Close window (reopen from ▦ WINDOWS)', onclick: () => close(p.id) }));
+    h.append(wc);
+    grip.addEventListener('pointerdown', (e) => startDrag(e, p));
+    grip.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); move(p.id, e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1); grip.focus();
+    });
+  }
+
+  function apply() {
+    L.custom.forEach((c) => { if (!$(c.id)) grid.append(makeCustom(c)); });
+    panels().forEach((p) => { if (p.dataset.custom && !L.custom.some((c) => c.id === p.id)) p.remove(); });
+    const all = panels(), ids = all.map((p) => p.id);
+    const order = L.order.filter((id) => ids.includes(id));
+    ids.forEach((id) => { if (!order.includes(id)) { const i = defaults.order.indexOf(id), after = defaults.order.slice(0, i).reverse().find((x) => order.includes(x)); order.splice(after ? order.indexOf(after) + 1 : order.length, 0, id); } });
+    L.order = order;
+    order.forEach((id) => grid.append($(id)));
+    all.forEach((p) => {
+      decorate(p);
+      p.classList.toggle('bb-closed', L.closed.includes(p.id));
+      const w = p.id in L.wide ? L.wide[p.id] : !!defaults.wide[p.id];
+      p.classList.toggle('wide', w);
+    });
+    renderCustom();
+  }
+
+  function close(id) { if (!L.closed.includes(id)) L.closed.push(id); save(); apply(); if ($('windows').open) list(); }
+  function open(id) { L.closed = L.closed.filter((x) => x !== id); save(); apply(); relayout(); flash(id); }
+  function toggleWide(p) { L.wide[p.id] = !p.classList.contains('wide'); save(); apply(); relayout(); }
+  function move(id, d) {
+    const vis = L.order.filter((x) => !L.closed.includes(x)), i = vis.indexOf(id), j = i + d;
+    if (i < 0 || j < 0 || j >= vis.length) return;
+    L.order.splice(L.order.indexOf(id), 1);
+    const k = L.order.indexOf(vis[j]);
+    L.order.splice(d > 0 ? k + 1 : k, 0, id);
+    save(); apply(); relayout();
+  }
+  function flash(id) { const p = $(id); if (!p) return; p.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); p.classList.remove('bb-flash'); void p.offsetWidth; p.classList.add('bb-flash'); }
+
+  // ---------- drag to reorder (mouse, pen and touch) ----------
+  function startDrag(e, p) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    p.classList.add('dragging'); document.body.classList.add('bb-dragging');
+    let lastY = e.clientY, raf = 0, moved = false;
+    const scroll = () => { const m = 50, v = lastY < m ? -12 : lastY > innerHeight - m ? 12 : 0; if (v) window.scrollBy(0, v); raf = requestAnimationFrame(scroll); };
+    raf = requestAnimationFrame(scroll);
+    const onMove = (ev) => {
+      lastY = ev.clientY;
+      const t = document.elementFromPoint(ev.clientX, ev.clientY), tp = t && t.closest('#grid > .bb-panel');
+      if (!tp || tp === p) return;
+      const r = tp.getBoundingClientRect();
+      const after = tp.classList.contains('wide') || p.classList.contains('wide') ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2;
+      const ref = after ? tp.nextSibling : tp;
+      if (ref !== p && ref !== p.nextSibling) { grid.insertBefore(p, ref); moved = true; }
+    };
+    const end = () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      p.classList.remove('dragging'); document.body.classList.remove('bb-dragging');
+      if (moved) { const domOrder = panels().map((x) => x.id); L.order = domOrder; save(); relayout(); }
+    };
+    window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  }
+
+  // ---------- Windows dialog ----------
+  const dlg = $('windows');
+  let editing = null;
+  function list() {
+    $('wlist').replaceChildren(...L.order.map((id) => {
+      const p = $(id); if (!p) return null;
+      const off = L.closed.includes(id);
+      const li = el('li', { className: off ? 'off' : '' },
+        el('input', { type: 'checkbox', checked: !off, title: off ? 'Show' : 'Hide', onchange: (e) => { e.target.checked ? open(id) : close(id); list(); } }),
+        el('span', { textContent: title(p) + (p.dataset.custom ? ' (watchlist)' : '') }),
+        el('button', { type: 'button', textContent: '▲', title: 'Move up', disabled: off, onclick: () => { move(id, -1); list(); } }),
+        el('button', { type: 'button', textContent: '▼', title: 'Move down', disabled: off, onclick: () => { move(id, 1); list(); } }),
+        p.dataset.custom ? el('button', { type: 'button', textContent: '✎', title: 'Edit', onclick: () => openManager(id) }) : null,
+        p.dataset.custom ? el('button', { type: 'button', textContent: '🗑', title: 'Delete watchlist', onclick: () => { if (confirm('Delete this watchlist window?')) { L.custom = L.custom.filter((c) => c.id !== id); L.order = L.order.filter((x) => x !== id); save(); apply(); list(); } } }) : null);
+      li.querySelector('input').setAttribute('aria-label', 'Show ' + title(p));
+      return li;
+    }));
+  }
+  function picker(selected) {
+    const q = (model && model.quotes) || {}, g = (model && model.groups) || {}, seen = new Set(), box = $('nw-syms');
+    box.replaceChildren();
+    const names = { indices: 'Indices', futures: 'Futures', sectors: 'Sectors', megacaps: 'Mega-caps', fx: 'Dollar & FX', commodities: 'Commodities', yields: 'Yields', vol: 'Volatility' };
+    const groups = Object.keys(g).filter((k) => k !== 'tape' && Array.isArray(g[k]));
+    const add = (label, syms) => { const ok = syms.filter((s) => q[s] && !seen.has(s)); if (!ok.length) return; box.append(el('h4', { textContent: label }));
+      ok.forEach((s) => { seen.add(s); box.append(el('label', { title: q[s].name || s }, el('input', { type: 'checkbox', value: s, checked: selected.includes(s) }), (q[s].display || s) + ' · ' + (q[s].name || ''))); }); };
+    groups.forEach((k) => add(names[k] || k, g[k]));
+    add('Other', Object.keys(q));
+    if (!box.children.length) box.append(el('p', { className: 'bb-note', textContent: 'Waiting for data… reopen this dialog once quotes have loaded.' }));
+  }
+  function openManager(editId) {
+    editing = editId && L.custom.find((c) => c.id === editId) || null;
+    list();
+    $('nw-title').value = editing ? editing.title : '';
+    picker(editing ? editing.symbols : []);
+    dlg.querySelector('legend').textContent = editing ? 'Edit watchlist' : 'Add a watchlist window';
+    $('nw-add').textContent = editing ? 'SAVE WATCHLIST' : '+ ADD WATCHLIST';
+    if (!dlg.open) dlg.showModal();
+    if (editing) $('nw-title').focus();
+  }
+  $('nw-add').addEventListener('click', () => {
+    const syms = [...$('nw-syms').querySelectorAll('input:checked')].map((i) => i.value);
+    if (!syms.length) { alert('Pick at least one instrument.'); return; }
+    const t = $('nw-title').value.trim() || 'Watchlist';
+    let id;
+    if (editing) { editing.title = t; editing.symbols = syms; id = editing.id; }
+    else { id = 'w-' + Date.now().toString(36); L.custom.push({ id, type: 'watch', title: t, symbols: syms }); L.order.push(id); }
+    save(); apply(); editing = null; dlg.close(); flash(id);
+  });
+  $('w-reset').addEventListener('click', () => {
+    if (!confirm('Reset to the default layout? Closed windows reopen; your watchlists are kept at the end.')) return;
+    L = { order: [], closed: [], wide: {}, custom: L.custom }; save(); apply(); list(); relayout();
+  });
+  $('btn-windows').addEventListener('click', () => openManager(null));
+  document.addEventListener('mm:model', (e) => { model = e.detail; renderCustom(); if (dlg.open && !editing && !$('nw-syms').querySelector('input')) picker([]); });
+
+  apply();
+  window.MM_LAYOUT = { apply, open, close };
+})();
+</script>
+<script>
 (() => {
   const C = window.MM_CONFIG, API = window.MM_API;
   const PROVIDERS = { snapshot: window.MM_SNAPSHOT, alpaca: window.MM_ALPACA };
@@ -673,10 +903,11 @@ window.MM_SNAPSHOT = {
 
     renderCurve(m);
     renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
-    renderIntraday(m.intraday);
+    renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
     renderEvents(m.calendar ? m : state.extras || {});
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
+    document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
   }
 
   function renderCurve(m) {
@@ -742,35 +973,32 @@ window.MM_SNAPSHOT = {
     box.replaceChildren(svg);
   }
 
-  function renderIntraday(it) {
-    const box = $('intraday');
-    $('intra-title').textContent = it ? it.title : 'INTRADAY';
-    $('intra-sub').textContent = it && it.ref_time ? 'ref ' + fx.time(it.ref_time) + ' ET' : '';
-    const series = it ? it.series.filter((s) => s.points.length) : [];
-    $('intra-legend').replaceChildren(...series.map((s) => el('li', null, Object.assign(el('i'), { style: `background:${s.color}` }), s.display)),
-      it && it.shade ? el('li', null, Object.assign(el('i'), { style: 'background:#1d1d1d;height:10px' }), 'Cash session') : null);
-    if (!series.length) { box.textContent = state.loading ? 'Loading…' : '—'; return; }
-    const all = series.flatMap((s) => s.points), t0 = Math.min(...all.map((p) => p[0])), t1 = Math.max(...all.map((p) => p[0]));
-    const W = box.clientWidth || 400, H = 240, m = { t: 8, r: 14, b: 22, l: 46 };
-    const sc = nice(Math.min(0, ...all.map((p) => p[1])), Math.max(0, ...all.map((p) => p[1])), 6);
-    const x = (t) => m.l + (t - t0) / Math.max(1, t1 - t0) * (W - m.l - m.r), y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Intraday % change for index futures' });
-    if (it.shade) { const a = Math.max(t0, it.shade[0]), b = Math.min(t1, it.shade[1]); if (b > a) svg.append(svgEl('rect', { x: x(a), width: x(b) - x(a), y: m.t, height: H - m.t - m.b, fill: '#1d1d1d' })); }
-    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t + '%')); });
-    const step = (W < 420 ? 6 : 3) * 3600e3, first = Math.ceil(t0 / step) * step;
-    for (let t = first; t <= t1; t += step) svg.append(svgEl('text', { x: x(t), y: H - 6, 'text-anchor': x(t) > W - 30 ? 'end' : 'middle' }, fx.clock(t)));
-    series.forEach((s) => svg.append(svgEl('path', { fill: 'none', 'stroke-width': 1.5, stroke: s.color || '#888', d: s.points.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('') })));
-    const cross = svgEl('line', { y1: m.t, y2: H - m.b, stroke: '#888', 'stroke-dasharray': '2,2', visibility: 'hidden' }); svg.append(cross);
-    const tip = el('div', { className: 'bb-tip', hidden: true });
-    svg.addEventListener('pointermove', (ev) => {
-      const r = svg.getBoundingClientRect(), tv = t0 + ((ev.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * (t1 - t0);
-      const near = (s) => s.points.reduce((a, b) => (Math.abs(b[0] - tv) < Math.abs(a[0] - tv) ? b : a));
-      const ref = near(series[0]); cross.setAttribute('x1', x(ref[0])); cross.setAttribute('x2', x(ref[0])); cross.setAttribute('visibility', 'visible');
-      tip.replaceChildren(el('div', { textContent: fx.time(ref[0]) + ' ET' }), ...series.map((s) => { const p = near(s); const e = el('div', { textContent: `${s.display} ${fx.px(p[2])}  ${fx.pct(p[1])}` }); e.style.color = s.color; return e; }));
-      tip.hidden = false; tip.style.left = Math.min(x(ref[0]) / W * box.clientWidth + 10, box.clientWidth - 170) + 'px'; tip.style.top = '8px';
-    });
-    svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); });
-    box.replaceChildren(svg, tip);
+  function renderFairValue(fv, m) {
+    const live = !!(fv && fv.cash_open);
+    const cols = live
+      ? ['Future', 'Name', 'Last', 'Chg', '%Chg', 'Cash index', 'Cash (live)', 'Premium', 'Fair value', 'Prem − FV', 'Expiry', 'Days', 'Div yld', 'Time']
+      : ['Future', 'Name', 'Last', 'Chg', '%Chg', 'Cash index', 'Cash close', 'Premium', 'Fair value', 'Prem − FV', 'FV-implied open', 'Gap', 'Gap %', 'Expiry', 'Days', 'Div yld', 'Time'];
+    $('ifv-head').replaceChildren(el('tr', null, ...cols.map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h }))));
+    const pts = (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + nf(2).format(v));
+    const spec = [{ f: 'fut_display', cls: 'sym' }, COL.name, { f: 'fut_last', fmt: (v) => fx.px(v) }, { f: 'fut_chg', fmt: (v) => fx.chg(v), cls: (r) => fx.dir(r.fut_chg) },
+      { f: 'fut_chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.fut_chg_pct) }, { f: 'display', cls: 'sym' }, { f: 'cash', fmt: (v) => fx.px(v) },
+      { f: 'premium', fmt: pts }, { f: 'fair_value', fmt: pts }, { f: 'prem_vs_fv', fmt: pts, cls: (r) => fx.dir(r.prem_vs_fv) + ' surp' }];
+    if (!live) spec.push({ f: 'fv_open', fmt: (v) => fx.px(v), cls: (r) => fx.dir(r.fv_gap) + ' surp' }, { f: 'fv_gap', fmt: pts, cls: (r) => fx.dir(r.fv_gap) },
+      { f: 'fv_gap_pct', fmt: fx.pct, cls: (r) => fx.dir(r.fv_gap_pct) });
+    spec.push({ f: 'expiry', fmt: fx.date }, { f: 'days' }, { f: 'div_yield', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(2) + '%') }, { f: 'fut_time', fmt: (v) => (v ? fx.time(v) : '—') });
+    fill($('ifv-rows'), fv && fv.rows, spec, state.loading ? 'Loading…' : 'Fair value needs the free snapshot data source.');
+    const vq = fv && fv.vix ? qs(m, fv.vix.symbols) : qs(m, ['^VIX'].concat((m.groups && m.groups.vol) || []));
+    fill($('vix-rows'), vq, [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.time], 'Volatility indices unavailable.');
+    if (!fv) { $('ifv-sub').textContent = '—'; $('ifv-kpis').replaceChildren(); $('ifv-note').textContent = ''; return; }
+    $('ifv-sub').textContent = live ? 'Cash market open · premium vs fair value' : 'Cash market closed · fair-value implied open';
+    const es = fv.rows.find((r) => r.fut_symbol === 'ES=F') || fv.rows[0], vix = m.quotes['^VIX'], v = fv.vix || {};
+    $('ifv-kpis').replaceChildren(
+      es ? el('div', null, el('span', { textContent: live ? es.fut_display + ' premium vs fair value' : es.display + ' FV-implied open' }),
+        el('b', null, live ? pts(es.prem_vs_fv) + ' pts' : fx.px(es.fv_open) + ' ', live ? null : el('span', { className: fx.dir(es.fv_gap), textContent: '(' + fx.pct(es.fv_gap_pct) + ')' }))) : null,
+      vix ? el('div', null, el('span', { textContent: 'VIX' }), el('b', null, fx.px(vix.last) + ' ', el('span', { className: fx.dir(-(vix.chg || 0)), textContent: '(' + fx.chg(vix.chg) + ')' }))) : null,
+      v.term_ratio ? el('div', null, el('span', { textContent: 'VIX / VIX3M term structure' }), el('b', { className: v.term_ratio > 1 ? 'dn' : 'up', textContent: v.term_ratio.toFixed(2) + ' · ' + v.term_state })) : null,
+      el('div', null, el('span', { textContent: 'Financing rate' }), el('b', { textContent: (+fv.rate).toFixed(2) + '%' })));
+    $('ifv-note').textContent = fv.method + ' Rate: ' + fv.rate_src + '. Dividend yields: SPY/QQQ/DIA/IWM trailing yields where available, otherwise estimates. Days are counted to the front contract’s expiry (3rd Friday of the quarter month). Indicative only.';
   }
 
   // ---------- fed funds futures / FOMC probabilities ----------

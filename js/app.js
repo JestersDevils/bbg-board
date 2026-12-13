@@ -135,10 +135,11 @@
 
     renderCurve(m);
     renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
-    renderIntraday(m.intraday);
+    renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
     renderEvents(m.calendar ? m : state.extras || {});
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
+    document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
   }
 
   function renderCurve(m) {
@@ -204,35 +205,32 @@
     box.replaceChildren(svg);
   }
 
-  function renderIntraday(it) {
-    const box = $('intraday');
-    $('intra-title').textContent = it ? it.title : 'INTRADAY';
-    $('intra-sub').textContent = it && it.ref_time ? 'ref ' + fx.time(it.ref_time) + ' ET' : '';
-    const series = it ? it.series.filter((s) => s.points.length) : [];
-    $('intra-legend').replaceChildren(...series.map((s) => el('li', null, Object.assign(el('i'), { style: `background:${s.color}` }), s.display)),
-      it && it.shade ? el('li', null, Object.assign(el('i'), { style: 'background:#1d1d1d;height:10px' }), 'Cash session') : null);
-    if (!series.length) { box.textContent = state.loading ? 'Loading…' : '—'; return; }
-    const all = series.flatMap((s) => s.points), t0 = Math.min(...all.map((p) => p[0])), t1 = Math.max(...all.map((p) => p[0]));
-    const W = box.clientWidth || 400, H = 240, m = { t: 8, r: 14, b: 22, l: 46 };
-    const sc = nice(Math.min(0, ...all.map((p) => p[1])), Math.max(0, ...all.map((p) => p[1])), 6);
-    const x = (t) => m.l + (t - t0) / Math.max(1, t1 - t0) * (W - m.l - m.r), y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b);
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Intraday % change for index futures' });
-    if (it.shade) { const a = Math.max(t0, it.shade[0]), b = Math.min(t1, it.shade[1]); if (b > a) svg.append(svgEl('rect', { x: x(a), width: x(b) - x(a), y: m.t, height: H - m.t - m.b, fill: '#1d1d1d' })); }
-    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t + '%')); });
-    const step = (W < 420 ? 6 : 3) * 3600e3, first = Math.ceil(t0 / step) * step;
-    for (let t = first; t <= t1; t += step) svg.append(svgEl('text', { x: x(t), y: H - 6, 'text-anchor': x(t) > W - 30 ? 'end' : 'middle' }, fx.clock(t)));
-    series.forEach((s) => svg.append(svgEl('path', { fill: 'none', 'stroke-width': 1.5, stroke: s.color || '#888', d: s.points.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('') })));
-    const cross = svgEl('line', { y1: m.t, y2: H - m.b, stroke: '#888', 'stroke-dasharray': '2,2', visibility: 'hidden' }); svg.append(cross);
-    const tip = el('div', { className: 'bb-tip', hidden: true });
-    svg.addEventListener('pointermove', (ev) => {
-      const r = svg.getBoundingClientRect(), tv = t0 + ((ev.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * (t1 - t0);
-      const near = (s) => s.points.reduce((a, b) => (Math.abs(b[0] - tv) < Math.abs(a[0] - tv) ? b : a));
-      const ref = near(series[0]); cross.setAttribute('x1', x(ref[0])); cross.setAttribute('x2', x(ref[0])); cross.setAttribute('visibility', 'visible');
-      tip.replaceChildren(el('div', { textContent: fx.time(ref[0]) + ' ET' }), ...series.map((s) => { const p = near(s); const e = el('div', { textContent: `${s.display} ${fx.px(p[2])}  ${fx.pct(p[1])}` }); e.style.color = s.color; return e; }));
-      tip.hidden = false; tip.style.left = Math.min(x(ref[0]) / W * box.clientWidth + 10, box.clientWidth - 170) + 'px'; tip.style.top = '8px';
-    });
-    svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); });
-    box.replaceChildren(svg, tip);
+  function renderFairValue(fv, m) {
+    const live = !!(fv && fv.cash_open);
+    const cols = live
+      ? ['Future', 'Name', 'Last', 'Chg', '%Chg', 'Cash index', 'Cash (live)', 'Premium', 'Fair value', 'Prem − FV', 'Expiry', 'Days', 'Div yld', 'Time']
+      : ['Future', 'Name', 'Last', 'Chg', '%Chg', 'Cash index', 'Cash close', 'Premium', 'Fair value', 'Prem − FV', 'FV-implied open', 'Gap', 'Gap %', 'Expiry', 'Days', 'Div yld', 'Time'];
+    $('ifv-head').replaceChildren(el('tr', null, ...cols.map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h }))));
+    const pts = (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + nf(2).format(v));
+    const spec = [{ f: 'fut_display', cls: 'sym' }, COL.name, { f: 'fut_last', fmt: (v) => fx.px(v) }, { f: 'fut_chg', fmt: (v) => fx.chg(v), cls: (r) => fx.dir(r.fut_chg) },
+      { f: 'fut_chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.fut_chg_pct) }, { f: 'display', cls: 'sym' }, { f: 'cash', fmt: (v) => fx.px(v) },
+      { f: 'premium', fmt: pts }, { f: 'fair_value', fmt: pts }, { f: 'prem_vs_fv', fmt: pts, cls: (r) => fx.dir(r.prem_vs_fv) + ' surp' }];
+    if (!live) spec.push({ f: 'fv_open', fmt: (v) => fx.px(v), cls: (r) => fx.dir(r.fv_gap) + ' surp' }, { f: 'fv_gap', fmt: pts, cls: (r) => fx.dir(r.fv_gap) },
+      { f: 'fv_gap_pct', fmt: fx.pct, cls: (r) => fx.dir(r.fv_gap_pct) });
+    spec.push({ f: 'expiry', fmt: fx.date }, { f: 'days' }, { f: 'div_yield', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(2) + '%') }, { f: 'fut_time', fmt: (v) => (v ? fx.time(v) : '—') });
+    fill($('ifv-rows'), fv && fv.rows, spec, state.loading ? 'Loading…' : 'Fair value needs the free snapshot data source.');
+    const vq = fv && fv.vix ? qs(m, fv.vix.symbols) : qs(m, ['^VIX'].concat((m.groups && m.groups.vol) || []));
+    fill($('vix-rows'), vq, [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.time], 'Volatility indices unavailable.');
+    if (!fv) { $('ifv-sub').textContent = '—'; $('ifv-kpis').replaceChildren(); $('ifv-note').textContent = ''; return; }
+    $('ifv-sub').textContent = live ? 'Cash market open · premium vs fair value' : 'Cash market closed · fair-value implied open';
+    const es = fv.rows.find((r) => r.fut_symbol === 'ES=F') || fv.rows[0], vix = m.quotes['^VIX'], v = fv.vix || {};
+    $('ifv-kpis').replaceChildren(
+      es ? el('div', null, el('span', { textContent: live ? es.fut_display + ' premium vs fair value' : es.display + ' FV-implied open' }),
+        el('b', null, live ? pts(es.prem_vs_fv) + ' pts' : fx.px(es.fv_open) + ' ', live ? null : el('span', { className: fx.dir(es.fv_gap), textContent: '(' + fx.pct(es.fv_gap_pct) + ')' }))) : null,
+      vix ? el('div', null, el('span', { textContent: 'VIX' }), el('b', null, fx.px(vix.last) + ' ', el('span', { className: fx.dir(-(vix.chg || 0)), textContent: '(' + fx.chg(vix.chg) + ')' }))) : null,
+      v.term_ratio ? el('div', null, el('span', { textContent: 'VIX / VIX3M term structure' }), el('b', { className: v.term_ratio > 1 ? 'dn' : 'up', textContent: v.term_ratio.toFixed(2) + ' · ' + v.term_state })) : null,
+      el('div', null, el('span', { textContent: 'Financing rate' }), el('b', { textContent: (+fv.rate).toFixed(2) + '%' })));
+    $('ifv-note').textContent = fv.method + ' Rate: ' + fv.rate_src + '. Dividend yields: SPY/QQQ/DIA/IWM trailing yields where available, otherwise estimates. Days are counted to the front contract’s expiry (3rd Friday of the quarter month). Indicative only.';
   }
 
   // ---------- fed funds futures / FOMC probabilities ----------

@@ -97,3 +97,27 @@ dialog button.primary { background:#ffa028; color:#000; }
 .surp { font-weight:bold; }
 .bb td.dim { color:var(--bb-dim); }
 .bb-fw .bb-chart { min-height:190px; }
+/* window manager */
+.bb-panel.bb-closed { display:none !important; }
+.bb-h .bb-wc { display:flex; gap:2px; margin-left:auto; flex:none; }
+.bb-h { flex-wrap:nowrap; }
+.bb-h > span:first-of-type { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.bb-h small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; text-align:right; flex:1 1 auto; }
+.bb .bb-h button.wb { background:transparent; color:#000; border:0; padding:0 5px; font-size:13px; line-height:1.2; cursor:pointer; }
+.bb .bb-h button.wb:hover { background:#000; color:var(--bb-amber); }
+.bb .bb-h .grip { cursor:grab; touch-action:none; user-select:none; padding:0 6px 0 0; font-size:14px; }
+.bb-panel.dragging { outline:2px dashed var(--bb-amber); opacity:.75; }
+body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:none; }
+.bb-panel.bb-flash { animation: bbflash 1.2s ease-out; }
+@keyframes bbflash { from { box-shadow:0 0 0 3px var(--bb-amber); } to { box-shadow:0 0 0 0 transparent; } }
+.bb-wlist { list-style:none; margin:0; padding:0; max-height:42vh; overflow:auto; border:1px solid var(--bb-line); }
+.bb-wlist li { display:flex; align-items:center; gap:6px; padding:3px 6px; border-bottom:1px solid #1a1a1a; }
+.bb-wlist li.off span { color:var(--bb-dim); text-decoration:line-through; }
+.bb-wlist li span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bb-wlist button { padding:0 6px; }
+.bb-new { border:1px solid var(--bb-line); padding:6px; margin:0; }
+.bb-new legend { color:var(--bb-amber); }
+.bb-pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:2px 8px; max-height:30vh; overflow:auto; font-size:12px; }
+.bb-pick h4 { grid-column:1/-1; margin:6px 0 0; color:var(--bb-amber); font-weight:400; font-size:11px; }
+.bb-pick label { display:flex; gap:4px; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex-direction:row; }
+#windows { max-width:min(720px,96vw); width:100%; }

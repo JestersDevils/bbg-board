@@ -31,6 +31,7 @@ add('commodities', [('CL=F', 'CL1', 'WTI crude'), ('BZ=F', 'CO1', 'Brent crude')
                     ('GC=F', 'GC1', 'Gold'), ('SI=F', 'SI1', 'Silver'), ('HG=F', 'HG1', 'Copper'), ('PL=F', 'PL1', 'Platinum'),
                     ('ZC=F', 'C 1', 'Corn'), ('ZW=F', 'W 1', 'Wheat'), ('ZS=F', 'S 1', 'Soybeans')], 'fut')
 add('yields', [('^IRX', 'US 3M', '13-week T-bill'), ('2YY=F', 'US 2Y', '2-year (CBOT yield)'), ('^FVX', 'US 5Y', '5-year'), ('^TNX', 'US 10Y', '10-year'), ('^TYX', 'US 30Y', '30-year')], 'yield')
+add('vol', [('^VIX9D', 'VIX9D', 'CBOE 9-day volatility'), ('^VIX3M', 'VIX3M', 'CBOE 3-month volatility'), ('^VVIX', 'VVIX', 'Volatility of VIX')], 'cash')
 USD_BASE = {'DX-Y.NYB', 'JPY=X', 'CAD=X', 'CHF=X', 'CNY=X', 'MXN=X'}  # quote up = USD stronger
 PAIRS = [('^GSPC', 'ES=F'), ('^NDX', 'NQ=F'), ('^DJI', 'YM=F'), ('^RUT', 'RTY=F')]
 TAPE = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', '^VIX', '^TNX', 'DX-Y.NYB', 'CL=F', 'GC=F', 'HG=F', 'NG=F']
@@ -160,26 +161,70 @@ def build_openings(daily, intra, clk, quotes):
         rows.append(row)
     return rows
 
-def build_intraday(intra, clk, daily):
-    """Index futures over the last ~24h, % vs their price at the last 4pm cash close."""
-    sess = clk['last_session']
-    if not sess: return None
-    ref_time = sess['close']
-    if clk['is_open'] and clk['current_session']: ref_time = sess['close']
-    start = NOW - pd.Timedelta(hours=26)
-    series = []
-    for _, fut in PAIRS:
-        f = intra.get(fut)
-        if f is None: continue
-        ref, _ = price_at(f, ref_time)
-        f = f[f.index >= start]
-        if not ref or not len(f): continue
-        pts = [[int(ts.timestamp() * 1000), round((c / ref - 1) * 100, 3), num(c, 2)] for ts, c in zip(f.index, f['Close'])]
-        series.append({'symbol': fut, 'display': Q[fut][0], 'color': COLORS[fut], 'points': pts})
-    shade = None
-    cs = clk['current_session'] or sess
-    shade = [int(cs['open'].timestamp() * 1000), int(cs['close'].timestamp() * 1000)]
-    return {'title': 'INDEX FUTURES · LAST 24H · % VS LAST 4PM CLOSE', 'ref_time': ref_time.isoformat(), 'series': series, 'shade': shade}
+# Index futures fair value (cost of carry): FV = S x (r - q) x days/360, days to the contract's expiry.
+DIV_YIELD = {'^GSPC': 1.25, '^NDX': 0.70, '^DJI': 1.65, '^RUT': 1.35}   # % a year, approximate; refreshed from ETF yields when available
+DIV_ETF = {'^GSPC': 'SPY', '^NDX': 'QQQ', '^DJI': 'DIA', '^RUT': 'IWM'}
+
+def third_friday(y, m):
+    d = pd.Timestamp(year=y, month=m, day=1)
+    return d + pd.Timedelta(days=(4 - d.weekday()) % 7 + 14)
+
+def front_expiry(today):
+    """Quarterly equity index futures expire the 3rd Friday of Mar/Jun/Sep/Dec; Yahoo's continuous
+    symbol rolls on the CME roll date, 8 days before expiry."""
+    y, m = today.year, today.month
+    for _ in range(6):
+        if m % 3 == 0:
+            exp = third_friday(y, m)
+            if today < exp - pd.Timedelta(days=8): return exp
+        m += 1
+        if m > 12: m, y = 1, y + 1
+    return None
+
+def div_yields():
+    out = dict(DIV_YIELD)
+    for idx, etf in DIV_ETF.items():
+        try:
+            info = yf.Ticker(etf).info or {}
+            v = info.get('yield') or info.get('trailingAnnualDividendYield') or info.get('dividendYield')
+            if v: v = float(v); v = v * 100 if v < 0.2 else v      # yfinance returns either a fraction or percent
+            if v and 0.1 < v < 5: out[idx] = round(v, 2)
+        except Exception: pass
+    return out
+
+def build_fairvalue(openings, quotes, clk):
+    today = NOW.tz_convert(ET).normalize().tz_localize(None)
+    exp = front_expiry(today)
+    irx = (quotes.get('^IRX') or {}).get('last')
+    r = irx if irx else 4.0
+    q = div_yields()
+    rows = []
+    for o in openings:
+        idx, fut = o['symbol'], o['fut_symbol']
+        fq = quotes.get(fut) or {}
+        live = o.get('mode') == 'live'
+        S = (quotes.get(idx) or {}).get('last') if live else o.get('close')
+        F = fq.get('last')
+        if not S or not F or exp is None: continue
+        days = (exp - today).days
+        carry = (r - q.get(idx, 0)) / 100 * days / 360
+        fvp = S * carry
+        row = {'symbol': idx, 'display': o['display'], 'name': o['name'], 'fut_symbol': fut, 'fut_display': o['fut_display'],
+               'fut_last': F, 'fut_chg': fq.get('chg'), 'fut_chg_pct': fq.get('chg_pct'), 'fut_time': fq.get('time'),
+               'cash': S, 'cash_basis': 'live' if live else 'last close', 'expiry': exp.date().isoformat(), 'days': days,
+               'div_yield': q.get(idx), 'fair_value': round(fvp, 2), 'premium': round(F - S, 2), 'prem_vs_fv': round(F - S - fvp, 2)}
+        if not live:
+            implied = F / (1 + carry)                      # cash level consistent with futures at fair value
+            row.update(fv_open=round(implied, 2), fv_gap=round(implied - S, 2), fv_gap_pct=round((implied / S - 1) * 100, 2), ratio_open=o.get('indicated'))
+        rows.append(row)
+    vix = {k: quotes.get(s) for k, s in (('vix', '^VIX'), ('vix9d', '^VIX9D'), ('vix3m', '^VIX3M'), ('vvix', '^VVIX'))}
+    v, v3 = (vix['vix'] or {}).get('last'), (vix['vix3m'] or {}).get('last')
+    term = round(v / v3, 3) if v and v3 else None
+    return {'rate': r, 'rate_src': '13-week T-bill (^IRX)' if irx else 'assumed 4.00%', 'cash_open': bool(clk['is_open']), 'rows': rows,
+            'vix': {'symbols': [s for s in ('^VIX', '^VIX9D', '^VIX3M', '^VVIX') if s in quotes], 'term_ratio': term,
+                    'term_state': None if term is None else ('backwardation (stress)' if term > 1 else 'contango (calm)')},
+            'method': 'Fair value = cash index x (T-bill rate - dividend yield) x days to expiry / 360. Premium = futures - cash; '
+                      'futures above cash + fair value point to a higher open. With the cash market closed, FV-implied open = futures / (1 + carry).'}
 
 # ---- Treasury curve ----------------------------------------------------------------------
 TENORS = [('1 Mo', '1M', 1/12), ('2 Mo', '2M', 2/12), ('3 Mo', '3M', .25), ('4 Mo', '4M', 1/3), ('6 Mo', '6M', .5), ('1 Yr', '1Y', 1), ('2 Yr', '2Y', 2), ('3 Yr', '3Y', 3),
@@ -213,8 +258,8 @@ def main(out):
     quotes = build_quotes(daily, intra)
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
-    try: intraday = build_intraday(intra, clk, daily)
-    except Exception: intraday = None; ERRORS.append('intraday: ' + traceback.format_exc(limit=1))
+    try: fairvalue = build_fairvalue(openings, quotes, clk)
+    except Exception: fairvalue = None; ERRORS.append('fairvalue: ' + traceback.format_exc(limit=1))
     curve = {'kind': 'yields', 'live': [s for s in GROUPS['yields'] if s in quotes]}
     try: curve['official'] = treasury_curve()
     except Exception as e: ERRORS.append(f'treasury curve: {e}')
@@ -253,7 +298,7 @@ def main(out):
             'source': 'Yahoo Finance (via yfinance) · U.S. Treasury · NYSE calendar',
             'delay_note': 'Snapshot refreshed ~every 10 min; exchange data may lag 10–15 min',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,
-            'curve': curve, 'intraday': intraday, 'errors': ERRORS}
+            'curve': curve, 'fairvalue': fairvalue, 'errors': ERRORS}
     with open(out, 'w') as f: json.dump(data, f, separators=(',', ':'), default=str)
     evs = (data.get('calendar') or {}).get('events', []); fwd = data.get('fedwatch') or {}
     print(f"calendar: {len(evs)} events, {sum(1 for e in evs if e.get('actual'))} with actual, {sum(1 for e in evs if e.get('surprise'))} vs forecast; "

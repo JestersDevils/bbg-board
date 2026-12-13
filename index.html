@@ -20,6 +20,7 @@
     <span class="bb-meta" id="meta">Times ET</span>
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
+      <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
       <button id="btn-settings" title="Settings">⚙ SETTINGS</button>
     </span>
   </header>
@@ -27,8 +28,8 @@
   <p class="bb-take" id="takeaway">—</p>
   <div class="bb-tape" id="tape"></div>
 
-  <div class="bb-grid">
-    <section class="bb-panel wide">
+  <div class="bb-grid" id="grid">
+    <section class="bb-panel wide" id="oc-panel">
       <h2 class="bb-h"><span>OPEN / CLOSE · <span id="oc-mode">INDICATED OPEN</span></span><small id="oc-sub">Cash index vs futures</small></h2>
       <div class="bb-body bb-tw">
         <table><thead><tr>
@@ -87,25 +88,27 @@
       <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th><th>Cash index</th><th>Cash close</th><th id="fut-open-h">Exp. cash open</th><th>Gap</th><th>Gap %</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
     </section>
 
-    <section class="bb-panel">
-      <h2 class="bb-h"><span id="intra-title">INTRADAY</span><small id="intra-sub">—</small></h2>
+    <section class="bb-panel wide" id="ifv-panel">
+      <h2 class="bb-h"><span>INDEX FUTURES · VIX · FAIR VALUE</span><small id="ifv-sub">—</small></h2>
       <div class="bb-body">
-        <ul class="bb-legend" id="intra-legend"></ul>
-        <div class="bb-chart" id="intraday"></div>
+        <div class="bb-kpi" id="ifv-kpis"></div>
+        <div class="bb-tw"><table><thead id="ifv-head"></thead><tbody id="ifv-rows"></tbody></table></div>
+        <div class="bb-tw"><table><thead><tr><th>Vol index</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th></tr></thead><tbody id="vix-rows"></tbody></table></div>
+        <p class="bb-note" id="ifv-note"></p>
       </div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="indices-panel">
       <h2 class="bb-h"><span>US EQUITY INDICES</span><small id="idx-sub"></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>Open</th><th>High</th><th>Low</th><th>Ext</th><th>Volume</th></tr></thead><tbody id="idx-rows"></tbody></table></div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="sectors-panel">
       <h2 class="bb-h"><span>S&amp;P SECTORS · % CHG</span><small>SPDR sector ETFs</small></h2>
       <div class="bb-body"><div class="bb-heat" id="sector-heat"></div></div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="curve-panel">
       <h2 class="bb-h"><span>TREASURY CURVE</span><small id="curve-sub">—</small></h2>
       <div class="bb-body">
         <div class="bb-kpi" id="curve-kpis"></div>
@@ -116,7 +119,7 @@
       </div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="fx-panel">
       <h2 class="bb-h"><span>US DOLLAR &amp; FX</span><small id="fx-sub"></small></h2>
       <div class="bb-body bb-tw">
         <div class="bb-kpi"><div><span id="dxy-label">Dollar Index</span><b><span id="dxy-last">—</span> <span id="dxy-chg">—</span></b></div></div>
@@ -124,12 +127,12 @@
       </div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="commodities-panel">
       <h2 class="bb-h"><span>MAJOR COMMODITIES</span><small id="cmdty-sub"></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Commodity</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th></tr></thead><tbody id="cmdty-rows"></tbody></table></div>
     </section>
 
-    <section class="bb-panel">
+    <section class="bb-panel" id="megacaps-panel">
       <h2 class="bb-h"><span>MEGA-CAP LEADERS</span><small></small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Ticker</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Ext</th><th>Volume</th></tr></thead><tbody id="mega-rows"></tbody></table></div>
     </section>
@@ -170,11 +173,27 @@
   </form>
 </dialog>
 
+<dialog id="windows">
+  <form method="dialog">
+    <h2 class="bb-h"><span>WINDOWS</span><small>drag a window by ⠿ on its title bar, or use the arrows here</small></h2>
+    <div class="bb-form">
+      <ul class="bb-wlist" id="wlist"></ul>
+      <fieldset class="bb-new"><legend>Add a watchlist window</legend>
+        <label>Title<input id="nw-title" placeholder="My watchlist" maxlength="40"></label>
+        <div class="bb-pick" id="nw-syms"></div>
+        <p class="bb-note">Pick any instruments in the current data feed. Edit later with ✎ on the window.</p>
+        <button type="button" id="nw-add" class="primary">+ ADD WATCHLIST</button>
+      </fieldset>
+      <div class="bb-form-actions"><button type="button" id="w-reset">RESET LAYOUT</button><button value="close" class="primary">DONE</button></div>
+    </div>
+  </form>
+</dialog>
 <script src="js/config.js"></script>
 <script src="js/providers/alpaca-api.js"></script>
 <script src="js/providers/alpaca-calc.js"></script>
 <script src="js/providers/alpaca.js"></script>
 <script src="js/providers/snapshot.js"></script>
+<script src="js/layout.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
