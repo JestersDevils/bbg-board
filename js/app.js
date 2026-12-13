@@ -284,8 +284,8 @@
     if (sel.options.length - 1 !== srcs.length || srcs.some((s, i) => sel.options[i + 1].value !== s))
       sel.replaceChildren(new Option('All sources', ''), ...srcs.map((s) => new Option(s, s)));
     sel.value = srcs.includes(v.source) ? v.source : '';
-    const shown = news.filter((n) => !sel.value || n.source === sel.value).slice(0, 40);
-    $('news-sub').textContent = news.length ? `${news.length} headlines · ${[...new Set(news.map((n) => n.feed))].join(', ')}` : '';
+    const shown = news.filter((n) => !sel.value || n.source === sel.value).slice(0, 80);
+    $('news-sub').textContent = news.length ? `${news.length} headlines · ${srcs.length} sources` : '';
     const ul = $('news-list');
     if (!shown.length) { ul.replaceChildren(el('li', { className: 'msg', textContent: state.loading ? 'Loading…' : 'No headlines available.' })); return; }
     ul.replaceChildren(...shown.map((n) => {

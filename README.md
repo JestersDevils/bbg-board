@@ -16,8 +16,8 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 **Indicated open:** last cash close × (futures now ÷ futures at that 4pm close). It pairs ES with the S&P 500, NQ with the Nasdaq 100, YM with the Dow and RTY with the Russell 2000. Once the market opens, the table shows the actual open vs the prior close.
 
 ## Calendar, news and US data
-- **Economic calendar (past day + next 7 days):** the [Forex Factory](https://www.forexfactory.com/calendar) weekly calendar feed, with impact, forecast and previous values; plus large-cap **earnings dates** from Alpha Vantage and **NYSE holidays and early closes**. You can filter by region, impact, earnings and holidays.
-- **Top news:** Alpha Vantage `NEWS_SENTIMENT` (with sentiment tags), plus CNBC, MarketWatch, Yahoo Finance and Federal Reserve RSS headlines. They're merged, de-duplicated and filterable by source.
+- **Economic calendar (past day + next 7 days):** the [Forex Factory](https://www.forexfactory.com/calendar) calendar for the current week, with impact, forecast and previous values. Days beyond that week come from the official [BLS release schedule](https://www.bls.gov/schedule/news_release/) and the [Fed FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm). Large-cap **earnings dates** come from Alpha Vantage, plus **NYSE holidays and early closes**. You can filter by region, impact, earnings and holidays.
+- **Top news:** RSS from CNBC, Financial Times, New York Times, Wall Street Journal, MarketWatch, Yahoo Finance and the Federal Reserve. AP and Reuters come through Google News search, because neither offers public RSS. Headlines are merged, de-duplicated, sorted newest first and filterable by source, and link to the publisher (FT, WSJ and NYT may need a subscription). Alpha Vantage's news endpoint is premium-only, so it isn't used.
 - **Latest US economic data (Alpha Vantage):** CPI YoY, unemployment, payrolls change, retail sales MoM, fed funds and real GDP.
 
 ### Alpha Vantage key (one-time)
@@ -26,7 +26,7 @@ The key must **not** go in the code, because this repo is public. Store it as a 
 2. Set the name to `ALPHAVANTAGE_API_KEY` and paste your key as the value.
 3. Go to **Actions → Deploy to GitHub Pages → Run workflow**, or wait for the next scheduled run.
 
-The free key allows 25 calls a day, so results are cached between runs. News refreshes every 3 hours, and earnings and indicators refresh daily, for about 15 calls a day. Without the key, the calendar, RSS news and all market data still work.
+The free key allows 25 calls a day, so earnings and indicators are cached and refreshed once a day (about 7 calls). If a call fails, it isn't retried for 6 hours. Without the key, the calendar, news and all market data still work.
 
 ## Run it
 

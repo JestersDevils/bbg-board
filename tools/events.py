@@ -4,9 +4,10 @@ Sources (each optional; failures are reported, never fatal):
   * Economic calendar: Forex Factory weekly calendar feed (nfs.faireconomy.media), this week + next week.
   * NYSE holidays/early closes: pandas_market_calendars.
   * Alpha Vantage (needs ALPHAVANTAGE_API_KEY; free key = 25 calls/day, so results are cached):
-      NEWS_SENTIMENT (top market news, every 3 h), EARNINGS_CALENDAR (daily),
+      EARNINGS_CALENDAR (daily),  [NEWS_SENTIMENT is premium-only, so news comes from RSS]
       CPI / UNEMPLOYMENT / NONFARM_PAYROLL / RETAIL_SALES / FEDERAL_FUNDS_RATE / REAL_GDP (daily).
-  * RSS headlines: CNBC, MarketWatch, Yahoo Finance, Federal Reserve.
+  * Headlines: CNBC, Financial Times, New York Times, WSJ, MarketWatch, Yahoo Finance, Federal Reserve RSS;
+    AP and Reuters via Google News search RSS (neither publishes public RSS).
 """
 import csv, io, json, os, time, re, html, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
@@ -22,15 +23,20 @@ def _get(url, timeout=25):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
         return r.read().decode('utf-8', 'replace')
 
-def cached(name, ttl_hours, fetch, errors):
-    """Return cached value if fresh; else fetch, store, return. On failure fall back to any cached copy."""
+def cached(name, ttl_hours, fetch, errors, retry_hours=6):
+    """Return cached value if fresh; else fetch, store, return.
+    After a failure, don't retry for retry_hours (protects the 25 calls/day Alpha Vantage limit);
+    keep serving the last good copy meanwhile."""
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, name + '.json')
     old = None
     if os.path.exists(path):
         try:
             old = json.load(open(path))
-            if time.time() - old['saved'] < ttl_hours * 3600: return old['data'], old['saved']
+            if old.get('saved') and time.time() - old['saved'] < ttl_hours * 3600: return old.get('data'), old['saved']
+            if old.get('failed_at') and time.time() - old['failed_at'] < retry_hours * 3600:
+                errors.append(f"{name}: {old.get('error')} (waiting before retry)")
+                return old.get('data'), old.get('saved')
         except Exception: old = None
     try:
         data = fetch()
@@ -38,7 +44,9 @@ def cached(name, ttl_hours, fetch, errors):
         return data, time.time()
     except Exception as e:
         errors.append(f'{name}: {e}')
-        return (old['data'], old['saved']) if old else (None, None)
+        keep = dict(old or {}, failed_at=time.time(), error=str(e)[:200])
+        json.dump(keep, open(path, 'w'))
+        return keep.get('data'), keep.get('saved')
 
 def av(params):
     if not AV_KEY: raise RuntimeError('no ALPHAVANTAGE_API_KEY secret set')
@@ -84,6 +92,46 @@ def nyse_days(now, start, end):
                         'impact': 'Holiday', 'kind': 'holiday', 'source': 'NYSE calendar'})
     return out
 
+# Official US schedules, used for days the Forex Factory week doesn't cover.
+BLS_IMPACT = [(r'Employment Situation|Consumer Price Index', 'High'),
+              (r'Producer Price Index|Job Openings|Employment Cost Index|Real Earnings|Productivity', 'Medium')]
+def bls_schedule():
+    txt = _get('https://www.bls.gov/schedule/news_release/bls.ics')
+    out = []
+    for block in txt.split('BEGIN:VEVENT')[1:]:
+        lines = block.replace('\r\n ', '').replace('\n ', '').splitlines()
+        f = {}
+        for ln in lines:
+            if ':' in ln:
+                k, v = ln.split(':', 1); f[k.split(';')[0]] = (k, v.strip())
+        if 'DTSTART' not in f or 'SUMMARY' not in f: continue
+        k, v = f['DTSTART']
+        try:
+            if v.endswith('Z'): t = pd.Timestamp(v)
+            elif 'TZID' in k or len(v) > 8: t = pd.Timestamp(v).tz_localize('America/New_York')
+            else: t = pd.Timestamp(v + 'T0830').tz_localize('America/New_York')
+        except Exception: continue
+        title = f['SUMMARY'][1].replace('\\,', ',')
+        imp = next((i for pat, i in BLS_IMPACT if re.search(pat, title, re.I)), 'Low')
+        out.append({'time': t.isoformat(), 'country': 'USD', 'title': title, 'impact': imp, 'kind': 'econ', 'source': 'BLS schedule'})
+    return out
+
+MONTHS = {m: i for i, m in enumerate(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], 1)}
+def fomc_schedule():
+    page = _get('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm')
+    out = []
+    for ym in re.finditer(r'(\d{4}) FOMC Meetings(.*?)(?=\d{4} FOMC Meetings|$)', page, re.S):
+        year, body = int(ym.group(1)), ym.group(2)
+        for mm in re.finditer(r'fomc-meeting__month[^>]*>\s*(?:<strong>)?([A-Za-z/]+)(?:</strong>)?\s*<.*?fomc-meeting__date[^>]*>\s*([\d\-–]+)(\*?)', body, re.S):
+            parts = [x[:3].title() for x in mm.group(1).split('/')]; days = re.split(r'[-–]', mm.group(2))
+            if not all(p_ in MONTHS for p_ in parts) or not days[-1].isdigit(): continue
+            mon = MONTHS[parts[-1]] if len(days) > 1 and days[0].isdigit() and int(days[-1]) < int(days[0]) else MONTHS[parts[0]]
+            d = pd.Timestamp(year=year, month=mon, day=int(days[-1]), hour=14, tz='America/New_York')
+            out.append({'time': d.isoformat(), 'country': 'USD', 'title': 'FOMC rate decision & statement' + (' (with projections)' if mm.group(3) else ''),
+                        'impact': 'High', 'kind': 'econ', 'source': 'Federal Reserve'})
+            out.append({'time': (d + pd.Timedelta(minutes=30)).isoformat(), 'country': 'USD', 'title': 'FOMC press conference', 'impact': 'High', 'kind': 'econ', 'source': 'Federal Reserve'})
+    return out
+
 LARGE = set('AAPL MSFT NVDA AMZN GOOGL GOOG META AVGO TSLA BRK.B JPM V MA LLY UNH XOM JNJ WMT PG HD COST ORCL NFLX CRM AMD ADBE PEP KO MRK ABBV BAC WFC GS MS C '
             'CVX CSCO INTC QCOM TXN IBM MU AMAT LRCX NKE MCD DIS SBUX BA CAT DE GE HON UPS FDX LMT RTX T VZ TMUS PFE TMO ABT MDT AXP BLK SCHW PYPL UBER '
             'ADI PANW SNOW PLTR NOW INTU ISRG AMGN GILD BKNG LOW TGT CMG F GM'.split())
@@ -102,6 +150,13 @@ def build_calendar(now, errors):
     for which, ttl in (('thisweek', 1),):   # the feed publishes the current week (Sun–Sat) only
         data, _ = cached('ff_' + which, ttl, lambda w=which: ff_week(w), errors)
         events += data or []
+    ff_days = {pd.Timestamp(e['time']).tz_convert('America/New_York').date() for e in events if e.get('time')}
+    ff_lo, ff_hi = (min(ff_days), max(ff_days)) if ff_days else (None, None)
+    for name, fn in (('bls_schedule', bls_schedule), ('fomc_schedule', fomc_schedule)):
+        data, _ = cached(name, 24, fn, errors)
+        for e in data or []:
+            d = pd.Timestamp(e['time']).tz_convert('America/New_York').date()
+            if ff_lo is None or not (ff_lo <= d <= ff_hi): events.append(e)   # only where Forex Factory has no coverage
     try: events += nyse_days(now, start, end)
     except Exception as e: errors.append(f'nyse holidays: {e}')
     ern, _ = cached('av_earnings', 24, earnings, errors)
@@ -121,7 +176,7 @@ def build_calendar(now, errors):
         seen.add(k); e['time'] = t.isoformat(); keep.append(e)
     keep.sort(key=lambda e: e['time'])
     return {'from': start.isoformat(), 'to': end.isoformat(), 'events': keep,
-            'note': 'Economic events: Forex Factory calendar for the current week (Sun–Sat); next week\'s events appear from Sunday. Earnings: Alpha Vantage, large caps, full 7 days. Holidays: NYSE.'}
+            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the official BLS release schedule and Fed FOMC calendar (no forecasts). Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
 
 # ---------------- latest US data (Alpha Vantage) ----------------
 def indicators():
@@ -152,19 +207,25 @@ def _clean(s, n=280):
     s = html.unescape(re.sub(r'<[^>]+>', ' ', s or '')); s = re.sub(r'\s+', ' ', s).strip()
     return s[:n] + ('…' if len(s) > n else '')
 
-def av_news():
-    j = av({'function': 'NEWS_SENTIMENT', 'topics': 'financial_markets', 'sort': 'LATEST', 'limit': '50'})
-    out = []
-    for a in j.get('feed', [])[:40]:
-        t = pd.Timestamp(a['time_published'], tz='America/New_York') if a.get('time_published') else None
-        out.append({'title': _clean(a.get('title'), 200), 'url': a.get('url'), 'source': a.get('source'), 'time': t.isoformat() if t is not None else None,
-                    'summary': _clean(a.get('summary')), 'sentiment': a.get('overall_sentiment_label'), 'feed': 'Alpha Vantage'})
-    return out
+GN = 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q='
+RSS = [  # (source label, url): publisher RSS where offered; Google News search where the publisher has none (AP, Reuters)
+    ('CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html'),                 # top news
+    ('CNBC', 'https://www.cnbc.com/id/20910258/device/rss/rss.html'),                  # economy
+    ('CNBC', 'https://www.cnbc.com/id/10000664/device/rss/rss.html'),                  # finance
+    ('Financial Times', 'https://www.ft.com/markets?format=rss'),
+    ('Financial Times', 'https://www.ft.com/global-economy?format=rss'),
+    ('New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml'),
+    ('New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/Economy.xml'),
+    ('Wall Street Journal', 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain'),
+    ('Wall Street Journal', 'https://feeds.content.dowjones.io/public/rss/RSSUSBusiness'),
+    ('MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'),
+    ('AP', GN + urllib.parse.quote('when:2d site:apnews.com (business OR economy OR markets OR stocks OR Fed)')),
+    ('Reuters', GN + urllib.parse.quote('when:2d site:reuters.com (markets OR economy OR stocks OR Fed OR business)')),
+    ('Yahoo Finance', 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC&region=US&lang=en-US'),
+    ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'),
+]
+SUFFIX = re.compile(r'\s[-–|]\s(Reuters|AP News|The Associated Press|Associated Press)\s*$', re.I)
 
-RSS = [('CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html'),
-       ('MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'),
-       ('Yahoo Finance', 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC&region=US&lang=en-US'),
-       ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml')]
 def rss(name, url):
     root = ET.fromstring(_get(url).encode('utf-8'))
     out = []
@@ -172,23 +233,25 @@ def rss(name, url):
         g = lambda tag: (it.findtext(tag) or '').strip()
         try: t = parsedate_to_datetime(g('pubDate')).isoformat()
         except Exception: t = None
-        out.append({'title': _clean(g('title'), 200), 'url': g('link'), 'source': name, 'time': t, 'summary': _clean(g('description')), 'feed': name})
-    return out[:25]
+        title = SUFFIX.sub('', _clean(g('title'), 220))
+        via = 'Google News' if 'news.google.com' in url else name
+        summ = '' if via == 'Google News' else _clean(g('description'))   # Google News descriptions just repeat the title
+        out.append({'title': title, 'url': g('link'), 'source': name, 'time': t, 'summary': summ, 'feed': via})
+    return out[:15]
 
 def build_news(errors):
-    items = []
-    data, _ = cached('av_news', 3, av_news, errors)
-    items += data or []
+    items, failed = [], []
     for name, url in RSS:
         try: items += rss(name, url)
-        except Exception as e: errors.append(f'news {name}: {e}')
+        except Exception as e: failed.append(f'{name} ({str(e)[:60]})')
+    if failed: errors.append('news feeds unavailable: ' + '; '.join(failed))
     seen, keep = set(), []
     for n in items:
         k = re.sub(r'\W+', '', (n.get('title') or '').lower())[:80]
         if not k or k in seen or not (n.get('url') or '').startswith(('http://', 'https://')): continue
         seen.add(k); keep.append(n)
     keep.sort(key=lambda n: n.get('time') or '', reverse=True)
-    return keep[:60]
+    return keep[:120]
 
 def build_all(now, errors):
     out = {'calendar': build_calendar(now, errors), 'news': build_news(errors)}
