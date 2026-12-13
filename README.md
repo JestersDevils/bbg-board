@@ -15,6 +15,19 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 
 **Indicated open:** last cash close × (futures now ÷ futures at that 4pm close). It pairs ES with the S&P 500, NQ with the Nasdaq 100, YM with the Dow and RTY with the Russell 2000. Once the market opens, the table shows the actual open vs the prior close.
 
+## Calendar, news and US data
+- **Economic calendar (past day + next 7 days):** the [Forex Factory](https://www.forexfactory.com/calendar) weekly calendar feed, with impact, forecast and previous values; plus large-cap **earnings dates** from Alpha Vantage and **NYSE holidays and early closes**. You can filter by region, impact, earnings and holidays.
+- **Top news:** Alpha Vantage `NEWS_SENTIMENT` (with sentiment tags), plus CNBC, MarketWatch, Yahoo Finance and Federal Reserve RSS headlines. They're merged, de-duplicated and filterable by source.
+- **Latest US economic data (Alpha Vantage):** CPI YoY, unemployment, payrolls change, retail sales MoM, fed funds and real GDP.
+
+### Alpha Vantage key (one-time)
+The key must **not** go in the code, because this repo is public. Store it as a repository secret:
+1. Go to GitHub → **Settings → Secrets and variables → Actions → New repository secret**.
+2. Set the name to `ALPHAVANTAGE_API_KEY` and paste your key as the value.
+3. Go to **Actions → Deploy to GitHub Pages → Run workflow**, or wait for the next scheduled run.
+
+The free key allows 25 calls a day, so results are cached between runs. News refreshes every 3 hours, and earnings and indicators refresh daily, for about 15 calls a day. Without the key, the calendar, RSS news and all market data still work.
+
 ## Run it
 
 **Online:** https://jestersdevils.github.io/bbg-board/ works on any device. On Android, use Chrome ⋮ → *Install app*. On iPhone, use Safari Share → *Add to Home Screen*.
@@ -57,6 +70,7 @@ js/app.js             rendering, settings, refresh
 js/providers/snapshot.js   reads the free market.json snapshot
 js/providers/alpaca*.js    optional Alpaca source (REST calls + derived numbers)
 tools/fetch_data.py   builds market.json (Yahoo via yfinance, U.S. Treasury, NYSE calendar)
+tools/events.py       calendar, earnings, US data, news (Forex Factory, Alpha Vantage, RSS)
 tools/requirements.txt  Python packages for fetch_data.py
 manifest.webmanifest  PWA manifest      sw.js  offline app shell
 .github/workflows/pages.yml     builds data + deploys Pages (every 10 min)

@@ -236,7 +236,13 @@ def main(out):
         curve['spread_2s10s'] = {'value': sp, 'chg_bp': round(sp - sp_prev, 1) if sp_prev is not None else None}
     for k in ('last_session', 'current_session'):
         if clk[k]: clk[k] = {'date': clk[k]['date'], 'open': clk[k]['open'].isoformat(), 'close': clk[k]['close'].isoformat()}
-    data = {'version': 1, 'provider': 'snapshot', 'generated_at': NOW.isoformat(),
+    try:
+        sys.path.insert(0, __import__('os').path.dirname(__file__))
+        import events
+        ev = events.build_all(NOW, ERRORS)
+    except Exception:
+        ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
+    data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),
             'source': 'Yahoo Finance (via yfinance) · U.S. Treasury · NYSE calendar',
             'delay_note': 'Snapshot refreshed ~every 10 min; exchange data may lag 10–15 min',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,

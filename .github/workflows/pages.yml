@@ -38,9 +38,25 @@ jobs:
         run: |
           mkdir -p _site/data
           cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons dist _site/
+      # Alpha Vantage's free key allows 25 calls/day, so its results are cached between runs.
+      - name: Restore data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: mm-data-${{ github.run_id }}
+          restore-keys: mm-data-
       - name: Fetch market data
         continue-on-error: true
+        env:
+          ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+          MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json
+      - name: Save data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: mm-data-${{ github.run_id }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

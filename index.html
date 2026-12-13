@@ -39,6 +39,36 @@
       <p class="bb-note" id="oc-note"></p>
     </section>
 
+    <section class="bb-panel wide" id="calendar-panel">
+      <h2 class="bb-h"><span>ECONOMIC CALENDAR · PAST DAY + NEXT 7 DAYS</span><small id="cal-sub">Times ET</small></h2>
+      <div class="bb-body">
+        <div class="bb-controls">
+          <label>Region <select id="cal-country"><option value="USD">US only</option><option value="major">US + majors (EUR, GBP, JPY, CNY, CAD)</option><option value="all">All</option></select></label>
+          <label>Impact <select id="cal-impact"><option value="hm">High + Medium</option><option value="h">High only</option><option value="all">All</option></select></label>
+          <label><input type="checkbox" id="cal-earnings" checked> Earnings</label>
+          <label><input type="checkbox" id="cal-holidays" checked> Market holidays</label>
+        </div>
+        <div class="bb-tw bb-scroll"><table><thead><tr><th class="l">Time</th><th class="l">Ctry</th><th class="l">Event</th><th class="l">Impact</th><th>Actual</th><th>Forecast</th><th>Previous</th></tr></thead><tbody id="cal-rows"></tbody></table></div>
+        <p class="bb-note" id="cal-note"></p>
+      </div>
+    </section>
+
+    <section class="bb-panel" id="news-panel">
+      <h2 class="bb-h"><span>TOP NEWS</span><small id="news-sub"></small></h2>
+      <div class="bb-body">
+        <div class="bb-controls"><label>Source <select id="news-source"><option value="">All sources</option></select></label></div>
+        <ul class="bb-news bb-scroll" id="news-list"></ul>
+      </div>
+    </section>
+
+    <section class="bb-panel" id="indicators-panel">
+      <h2 class="bb-h"><span>LATEST US ECONOMIC DATA</span><small>Alpha Vantage</small></h2>
+      <div class="bb-body bb-tw">
+        <table><thead><tr><th class="l">Indicator</th><th>Latest</th><th>Prior</th><th>Period</th><th class="l">Source</th></tr></thead><tbody id="ind-rows"></tbody></table>
+        <p class="bb-note" id="ind-note"></p>
+      </div>
+    </section>
+
     <section class="bb-panel" id="futures-panel">
       <h2 class="bb-h"><span>FUTURES</span><small>Front month</small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
@@ -96,6 +126,7 @@
     <summary>About the data</summary>
     <p><b>Free snapshot (default, no keys):</b> a GitHub Action fetches Yahoo Finance data (via the open-source yfinance library), the U.S. Treasury's official daily par yield curve, and the NYSE calendar about every 10 minutes and publishes it with this site. Exchange quotes on Yahoo can be delayed 10–15 minutes, so allow roughly 10–25 minutes in total. Yahoo data is unofficial and for personal use.</p>
     <p><b>Indicated open</b> = last cash close × (futures now ÷ futures at that 4pm close): ES→S&amp;P 500, NQ→Nasdaq 100, YM→Dow, RTY→Russell 2000. Once the market opens, the table shows the actual open versus the prior close.</p>
+    <p><b>Calendar &amp; news:</b> economic events from the Forex Factory weekly calendar feed; earnings, latest US data and part of the news from Alpha Vantage (your API key, stored as a GitHub secret, never in the page); more headlines from CNBC, MarketWatch, Yahoo Finance and Federal Reserve RSS feeds. Headlines link to the publishers.</p>
     <p><b>Alpaca (optional, your keys):</b> stock and ETF prices only, so futures, yields and the Dollar Index are replaced by ETF proxies.</p>
   </details>
   <footer class="bb-foot" id="foot">—</footer>

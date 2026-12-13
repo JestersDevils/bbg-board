@@ -56,7 +56,7 @@
   // ---------- render ----------
   function render() {
     const m = state.model, s = API.settings();
-    const msgs = [state.error, ...((m && m.errors) || []).slice(0, 3)].filter(Boolean);
+    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
     if (!m) { $('meta').textContent = PROVIDERS[s.provider].label; return; }
     const g = m.groups, clock = m.clock, live = clock && clock.is_open;
@@ -127,6 +127,7 @@
 
     renderCurve(m);
     renderIntraday(m.intraday);
+    renderEvents(m.calendar ? m : state.extras || {});
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${s.refreshSec}s` : '') +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
   }
@@ -225,13 +226,89 @@
     box.replaceChildren(svg, tip);
   }
 
+  // ---------- calendar, indicators, news ----------
+  const PREF = 'mm.view.v1';
+  const view = () => Object.assign({ country: 'USD', impact: 'hm', earnings: true, holidays: true, source: '' }, JSON.parse(localStorage.getItem(PREF) || '{}'));
+  const setView = (k, v) => { localStorage.setItem(PREF, JSON.stringify(Object.assign(view(), { [k]: v }))); render(); };
+  const MAJOR = new Set(['USD', 'EUR', 'GBP', 'JPY', 'CNY', 'CAD']);
+  const etDay = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(t));
+  const etTime = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+  const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
+
+  function renderEvents(m) {
+    const v = view();
+    $('cal-country').value = v.country; $('cal-impact').value = v.impact; $('cal-earnings').checked = v.earnings; $('cal-holidays').checked = v.holidays;
+    const cal = m.calendar;
+    if (!cal) { fill($('cal-rows'), null, [1, 2, 3, 4, 5, 6, 7], state.loading ? 'Loading…' : 'Calendar unavailable (it comes with the free snapshot).'); }
+    else {
+      const ok = (e) => {
+        if (e.kind === 'earnings') return v.earnings;
+        if (e.kind === 'holiday') return v.holidays;
+        if (v.country === 'USD' && e.country !== 'USD') return false;
+        if (v.country === 'major' && !MAJOR.has(e.country)) return false;
+        if (v.impact === 'h') return e.impact === 'High';
+        if (v.impact === 'hm') return e.impact === 'High' || e.impact === 'Medium';
+        return true;
+      };
+      const evs = cal.events.filter(ok), now = Date.now();
+      const nextIdx = evs.findIndex((e) => Date.parse(e.time) >= now);
+      const tb = $('cal-rows'); tb.replaceChildren();
+      if (!evs.length) tb.append(el('tr', null, el('td', { className: 'msg', colSpan: 7, textContent: 'No events match these filters.' })));
+      let day = null;
+      evs.forEach((e, i) => {
+        const d = etDay(e.time);
+        if (d !== day) { day = d; tb.append(el('tr', { className: 'day' }, el('td', { colSpan: 7, textContent: d.toUpperCase() }))); }
+        const tr = el('tr', { className: i < nextIdx || nextIdx === -1 ? 'past' : i === nextIdx ? 'next' : '' },
+          el('td', { className: 'l', textContent: e.all_day ? (e.kind === 'earnings' ? 'TBA' : 'All day') : etTime(e.time) }),
+          el('td', { className: 'l sym', textContent: e.country || '' }),
+          el('td', { className: 'ev', textContent: e.title }),
+          el('td', { className: 'l' }, el('span', { className: 'imp ' + String(e.impact || '').replace(/\s/g, '-'), textContent: e.impact || '' })),
+          el('td', { textContent: e.actual || '—' }), el('td', { textContent: e.forecast || '—' }), el('td', { textContent: e.previous || '—' }));
+        tb.append(tr);
+      });
+      $('cal-sub').textContent = `${etDay(cal.from)} → ${etDay(cal.to)} · Times ET · ${evs.length} events`;
+      $('cal-note').textContent = cal.note + (m.av && !m.av.key_present ? ' Earnings need the Alpha Vantage key secret (see README).' : '');
+    }
+    // indicators
+    const ind = m.indicators;
+    fill($('ind-rows'), ind && ind.items, [{ f: 'name', cls: 'l' },
+      { f: 'value', fmt: (x, r) => (r.unit === 'K' ? (x > 0 ? '+' : '') + Math.round(x) + 'K' : x.toFixed(2) + r.unit) },
+      { f: 'prev', fmt: (x, r) => (x == null ? '—' : r.unit === 'K' ? (x > 0 ? '+' : '') + Math.round(x) + 'K' : x.toFixed(2) + r.unit), cls: 'nm' },
+      { f: 'date', fmt: (x) => (x ? x.slice(0, 7) : '—') }, { f: 'note', cls: 'l nm' }],
+      m.av && !m.av.key_present ? 'Needs the Alpha Vantage key: add it as the ALPHAVANTAGE_API_KEY repository secret (see README).' : 'Not available yet.');
+    $('ind-note').textContent = ind && ind.saved ? `${ind.source}. Fetched ${fx.ago(ind.saved)}; refreshed daily.` : '';
+    // news
+    const news = m.news || [];
+    const srcs = [...new Set(news.map((n) => n.source).filter(Boolean))].sort();
+    const sel = $('news-source');
+    if (sel.options.length - 1 !== srcs.length || srcs.some((s, i) => sel.options[i + 1].value !== s))
+      sel.replaceChildren(new Option('All sources', ''), ...srcs.map((s) => new Option(s, s)));
+    sel.value = srcs.includes(v.source) ? v.source : '';
+    const shown = news.filter((n) => !sel.value || n.source === sel.value).slice(0, 40);
+    $('news-sub').textContent = news.length ? `${news.length} headlines · ${[...new Set(news.map((n) => n.feed))].join(', ')}` : '';
+    const ul = $('news-list');
+    if (!shown.length) { ul.replaceChildren(el('li', { className: 'msg', textContent: state.loading ? 'Loading…' : 'No headlines available.' })); return; }
+    ul.replaceChildren(...shown.map((n) => {
+      const url = safeUrl(n.url);
+      const title = url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: n.title }) : el('span', { textContent: n.title });
+      const sent = n.sentiment ? el('span', { className: 'sent ' + (/bullish/i.test(n.sentiment) ? 'up' : /bearish/i.test(n.sentiment) ? 'dn' : 'flat'), textContent: n.sentiment }) : null;
+      return el('li', null, el('span', { className: 'm' }, el('b', { textContent: n.source || '' }), ' · ' + (n.time ? fx.ago(n.time) + ' · ' + fx.time(n.time) + ' ET' : ''), sent),
+        title, n.summary ? el('span', { className: 'sum', textContent: n.summary }) : null);
+    }));
+  }
+  [['cal-country', 'country'], ['cal-impact', 'impact'], ['news-source', 'source']].forEach(([id, k]) => $(id).addEventListener('change', (e) => setView(k, e.target.value)));
+  [['cal-earnings', 'earnings'], ['cal-holidays', 'holidays']].forEach(([id, k]) => $(id).addEventListener('change', (e) => setView(k, e.target.checked)));
+
   // ---------- data ----------
   let busy = false, timer = null;
   async function refresh() {
     if (busy) return;
     const s = API.settings(), P = PROVIDERS[s.provider] || PROVIDERS.snapshot;
     busy = true; state.loading = true; $('btn-refresh').classList.add('spin');
-    try { state.model = await P.load(); state.error = null; state.updated = new Date(); }
+    try {
+      const [mdl, extras] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null)]);
+      state.model = mdl; state.extras = extras; state.error = null; state.updated = new Date();
+    }
     catch (e) { state.error = e.message; if (e.needsKeys) openSettings(); }
     busy = false; state.loading = false; $('btn-refresh').classList.remove('spin');
     render();

@@ -72,3 +72,20 @@ dialog button.primary { background:#ffa028; color:#000; }
 .bb-form.hide-alpaca .alpaca-only { display:none; }
 .bb-chart .lbl { fill:#e8e8e8; }
 .stale { color:#ffcc00; }
+.bb-controls { display:flex; flex-wrap:wrap; gap:6px 14px; margin:0 0 6px; color:var(--bb-dim); }
+.bb-controls select { font:inherit; background:#000; color:var(--bb-fg); border:1px solid #333; padding:2px 4px; }
+.bb-controls input { accent-color:var(--bb-amber); vertical-align:middle; }
+.bb-scroll { max-height:420px; overflow-y:auto; }
+.bb tr.day td { color:#000; background:#3a2a10; color:var(--bb-amber); font-weight:700; border-bottom:1px solid #553d18; }
+.bb tr.past td { opacity:.55; }
+.bb tr.next td { background:#1d1606; }
+.bb td.ev { white-space:normal; min-width:200px; text-align:left; }
+.imp { display:inline-block; padding:0 5px; font-size:10px; color:#000; font-weight:700; }
+.imp.High { background:#ff4d4d; } .imp.Medium { background:#ffa028; } .imp.Low { background:#ffd966; } .imp.Holiday { background:#8a8a8a; } .imp.Earnings { background:#33ccff; } .imp.Non-Economic { background:#555; color:#ddd; }
+.bb-news { list-style:none; margin:0; padding:0; }
+.bb-news li { padding:5px 2px; border-bottom:1px solid #151515; }
+.bb-news a { color:var(--bb-fg); text-decoration:none; } .bb-news a:hover { color:var(--bb-amber); text-decoration:underline; }
+.bb-news .m { color:var(--bb-dim); font-size:11px; display:block; margin-bottom:1px; }
+.bb-news .m b { color:var(--bb-amber); font-weight:400; }
+.bb-news .sum { color:var(--bb-dim); font-size:11px; display:block; margin-top:2px; }
+.sent { font-size:10px; padding:0 4px; margin-left:6px; border:1px solid currentColor; }
