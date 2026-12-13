@@ -56,9 +56,20 @@ def frames(df, syms):
             pass
     return out
 
+import tempfile
+try: yf.set_tz_cache_location(tempfile.mkdtemp())   # private cache: avoids 'database is locked'
+except Exception: pass
+
 def download(syms, **kw):
     df = yf.download(syms, group_by='ticker', auto_adjust=False, progress=False, threads=True, **kw)
-    return frames(df, syms)
+    out = frames(df, syms)
+    for s in [s for s in syms if s not in out]:          # retry misses one at a time
+        try:
+            one = frames(yf.download([s], group_by='ticker', auto_adjust=False, progress=False, threads=False, **kw), [s])
+            out.update(one)
+        except Exception:
+            pass
+    return out
 
 # ---- clock --------------------------------------------------------------------------------
 def clock():
@@ -199,8 +210,6 @@ def main(out):
     clk = clock()
     daily = download(syms, period='10d', interval='1d')
     intra = download(syms, period='5d', interval='5m', prepost=True)
-    for s in syms:
-        if s not in daily: ERRORS.append(f'{s}: daily download failed')
     quotes = build_quotes(daily, intra)
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
@@ -209,6 +218,17 @@ def main(out):
     curve = {'kind': 'yields', 'live': [s for s in GROUPS['yields'] if s in quotes]}
     try: curve['official'] = treasury_curve()
     except Exception as e: ERRORS.append(f'treasury curve: {e}')
+    off = curve.get('official')
+    if '2YY=F' not in quotes and off:                    # Yahoo has no live 2Y: use the official close
+        p2 = next((p for p in off['points'] if p['tenor'] == '2Y'), None)
+        if p2 and p2['y'] is not None:
+            disp, name, _ = Q['2YY=F']
+            quotes['2YY=F'] = {'symbol': '2YY=F', 'display': disp, 'name': '2-year (Treasury close)', 'kind': 'yield', 'last': p2['y'],
+                               'prev_close': p2['prev_y'], 'chg': round(p2['y'] - p2['prev_y'], 3) if p2['prev_y'] is not None else None,
+                               'chg_bp': round((p2['y'] - p2['prev_y']) * 100, 1) if p2['prev_y'] is not None else None, 'chg_pct': None,
+                               'time': off['date'] + 'T16:00:00-05:00', 'session_date': off['date']}
+            if '2YY=F' not in curve['live']: curve['live'].insert(1, '2YY=F')
+            ERRORS[:] = [e for e in ERRORS if not e.startswith('2YY=F')]
     t10, t2 = quotes.get('^TNX'), quotes.get('2YY=F')
     if t10 and t2 and t10['last'] is not None and t2['last'] is not None:
         sp = round((t10['last'] - t2['last']) * 100, 1)
