@@ -48,7 +48,7 @@
           <label><input type="checkbox" id="cal-earnings" checked> Earnings</label>
           <label><input type="checkbox" id="cal-holidays" checked> Market holidays</label>
         </div>
-        <div class="bb-tw bb-scroll"><table><thead><tr><th class="l">Time</th><th class="l">Ctry</th><th class="l">Event</th><th class="l">Impact</th><th>Actual</th><th>Forecast</th><th>Previous</th></tr></thead><tbody id="cal-rows"></tbody></table></div>
+        <div class="bb-tw bb-scroll"><table><thead><tr><th class="l">Time</th><th class="l">Ctry</th><th class="l">Event</th><th class="l">Impact</th><th>Actual</th><th>Forecast</th><th class="l">vs forecast</th><th>Previous</th></tr></thead><tbody id="cal-rows"></tbody></table></div>
         <p class="bb-note" id="cal-note"></p>
       </div>
     </section>
@@ -69,9 +69,22 @@
       </div>
     </section>
 
-    <section class="bb-panel" id="futures-panel">
-      <h2 class="bb-h"><span>FUTURES</span><small>Front month</small></h2>
-      <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
+    <section class="bb-panel wide" id="fedwatch-panel">
+      <h2 class="bb-h"><span>FED FUNDS FUTURES · FOMC RATE PROBABILITIES</span><small id="fw-sub">—</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi" id="fw-kpis"></div>
+        <div class="bb-fw">
+          <div><div class="bb-fw-t" id="fw-next-title">Next meeting</div><div class="bb-chart" id="fw-next"></div></div>
+          <div><div class="bb-fw-t">Implied policy rate after each meeting (%)</div><div class="bb-chart" id="fw-path"></div></div>
+        </div>
+        <div class="bb-tw"><table><thead><tr><th class="l">Meeting</th><th>Implied rate</th><th>Δ vs now (bp)</th><th>Move at mtg (bp)</th><th>P(cut)</th><th>P(hold)</th><th>P(hike)</th><th class="l">Most likely range</th></tr></thead><tbody id="fw-rows"></tbody></table></div>
+        <p class="bb-note" id="fw-note"></p>
+      </div>
+    </section>
+
+    <section class="bb-panel wide" id="futures-panel">
+      <h2 class="bb-h"><span>FUTURES</span><small>Front month · expected cash open from futures</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th><th>Cash index</th><th>Cash close</th><th id="fut-open-h">Exp. cash open</th><th>Gap</th><th>Gap %</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
     </section>
 
     <section class="bb-panel">

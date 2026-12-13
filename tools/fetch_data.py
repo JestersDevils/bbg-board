@@ -240,6 +240,13 @@ def main(out):
         sys.path.insert(0, __import__('os').path.dirname(__file__))
         import events
         ev = events.build_all(NOW, ERRORS)
+        try:
+            import fedwatch
+            fomc, _ = events.cached('fomc_schedule', 24, events.fomc_schedule, ERRORS)
+            dates = sorted({pd.Timestamp(e['time']).tz_convert(ET).normalize() for e in (fomc or []) if e['title'].startswith('FOMC rate')})
+            ev['fedwatch'] = fedwatch.build(NOW, dates, ERRORS)
+        except Exception:
+            ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
     data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),

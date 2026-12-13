@@ -56,7 +56,7 @@
   // ---------- render ----------
   function render() {
     const m = state.model, s = API.settings();
-    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_)/.test(e)).slice(0, 3)].filter(Boolean);
+    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|nasdaq_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
     if (!m) { $('meta').textContent = PROVIDERS[s.provider].label; return; }
     const g = m.groups, clock = m.clock, live = clock && clock.is_open;
@@ -99,7 +99,15 @@
 
     // futures
     $('futures-panel').hidden = !(g.futures || []).length;
-    fill($('fut-rows'), qs(m, g.futures), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.time]);
+    const opBy = {}; (m.openings || []).forEach((r) => { if (r.fut_symbol) opBy[r.fut_symbol] = r; });
+    $('fut-open-h').textContent = live ? 'Cash open' : 'Exp. cash open';
+    const op = (r) => opBy[r.symbol] || {};
+    fill($('fut-rows'), qs(m, g.futures), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.time,
+      { node: (r) => op(r).display || '—', cls: 'sym' },
+      { node: (r) => fx.px(op(r).ref_close) },
+      { node: (r) => fx.px(op(r).indicated), cls: (r) => fx.dir(op(r).gap) + ' surp' },
+      { node: (r) => fx.chg(op(r).gap), cls: (r) => fx.dir(op(r).gap) },
+      { node: (r) => fx.pct(op(r).gap_pct), cls: (r) => fx.dir(op(r).gap_pct) }]);
 
     // tables
     $('idx-sub').textContent = m.provider === 'alpaca' ? 'ETF proxies' : 'Cash indices';
@@ -126,6 +134,7 @@
       el('span', { className: 's', textContent: r.display + ' ' + fx.pct(r.chg_pct) }), el('span', { className: 'n', textContent: r.name })); d.style.background = mix(r.chg_pct); return d; }));
 
     renderCurve(m);
+    renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
     renderIntraday(m.intraday);
     renderEvents(m.calendar ? m : state.extras || {});
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + (s.refreshSec > 0 ? ` · auto-refresh every ${fmtEvery(Math.max(15, +s.refreshSec))}` : ' · auto-refresh off') +
@@ -226,6 +235,62 @@
     box.replaceChildren(svg, tip);
   }
 
+  // ---------- fed funds futures / FOMC probabilities ----------
+  const SURP = { above: ['▲ above forecast', 'up'], below: ['▼ below forecast', 'dn'], inline: ['= in line', 'flat'] };
+  const rng = (p) => p.lo.toFixed(2) + '–' + p.hi.toFixed(2) + '%';
+  const pc = (v) => (bad(v) ? '—' : (v * 100).toFixed(1) + '%');
+  function renderFedwatch(fw) {
+    const panel = $('fedwatch-panel');
+    if (!fw || !fw.meetings || !fw.meetings.length) {
+      $('fw-sub').textContent = state.loading ? 'Loading…' : 'Unavailable in this snapshot';
+      $('fw-kpis').replaceChildren(); $('fw-next').textContent = '—'; $('fw-path').textContent = '—';
+      fill($('fw-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8], state.loading ? 'Loading…' : 'Fed funds futures data unavailable.'); $('fw-note').textContent = ''; return;
+    }
+    panel.hidden = false;
+    const mt = fw.meetings, n0 = mt[0], top = (x) => x.probs.reduce((a, b) => (b.p > a.p ? b : a));
+    $('fw-sub').textContent = 'Target range ' + fw.range[0].toFixed(2) + '–' + fw.range[1].toFixed(2) + '% · EFFR ' + fw.effr.toFixed(2) + '% (' + fx.date(fw.effr_date) + ')';
+    const yearEnd = mt.filter((x) => x.date.slice(0, 4) === n0.date.slice(0, 4)).pop() || n0;
+    $('fw-kpis').replaceChildren(
+      el('div', null, el('span', { textContent: 'Next FOMC ' + fx.date(n0.date) }), el('b', { textContent: rng(top(n0)) + ' · ' + pc(top(n0).p) })),
+      el('div', null, el('span', { textContent: 'P(cut) / P(hold) / P(hike) next' }), el('b', null, el('span', { className: 'dn', textContent: pc(n0.p_cut) }), ' / ', pc(n0.p_hold), ' / ', el('span', { className: 'up', textContent: pc(n0.p_hike) }))),
+      el('div', null, el('span', { textContent: 'Implied after ' + fx.date(yearEnd.date) }), el('b', null, yearEnd.implied_rate.toFixed(2) + '% ', el('span', { className: fx.dir(yearEnd.chg_bp_vs_now), textContent: '(' + fx.bp(yearEnd.chg_bp_vs_now) + 'bp)' }))),
+      el('div', null, el('span', { textContent: 'Implied after ' + fx.date(mt[mt.length - 1].date) }), el('b', null, mt[mt.length - 1].implied_rate.toFixed(2) + '% ', el('span', { className: fx.dir(mt[mt.length - 1].chg_bp_vs_now), textContent: '(' + fx.bp(mt[mt.length - 1].chg_bp_vs_now) + 'bp)' }))));
+    // next-meeting probability bars by target range
+    $('fw-next-title').textContent = 'Target-range probabilities · FOMC ' + fx.date(n0.date);
+    const box = $('fw-next'), W = box.clientWidth || 420, H = 190, m = { t: 18, r: 8, b: 34, l: 34 };
+    const bars = n0.probs.filter((p) => p.p >= 0.001), bw = (W - m.l - m.r) / Math.max(1, bars.length);
+    const y = (v) => m.t + (1 - v) * (H - m.t - m.b);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Probability of each fed funds target range after the next FOMC meeting' });
+    [0, 0.25, 0.5, 0.75, 1].forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t * 100 + '%')); });
+    bars.forEach((p, i) => {
+      const x = m.l + i * bw + bw * 0.15, w = bw * 0.7, c = p.steps < 0 ? '#ff4d4d' : p.steps > 0 ? '#3fe36b' : '#ffa028';
+      svg.append(svgEl('rect', { x, width: w, y: y(p.p), height: y(0) - y(p.p), fill: c }));
+      svg.append(svgEl('text', { x: x + w / 2, y: y(p.p) - 4, 'text-anchor': 'middle', fill: '#e8e8e8' }, pc(p.p)));
+      svg.append(svgEl('text', { x: x + w / 2, y: H - 20, 'text-anchor': 'middle' }, p.lo.toFixed(2) + '–' + p.hi.toFixed(2)));
+      svg.append(svgEl('text', { x: x + w / 2, y: H - 7, 'text-anchor': 'middle' }, p.steps === 0 ? 'hold' : (p.steps > 0 ? '+' : '') + p.steps * 25 + 'bp'));
+    });
+    box.replaceChildren(svg);
+    // implied rate path
+    const pb = $('fw-path'), W2 = pb.clientWidth || 420, H2 = 190, m2 = { t: 14, r: 12, b: 22, l: 44 };
+    const pts = [{ date: null, r: fw.effr }, ...mt.map((x) => ({ date: x.date, r: x.implied_rate }))];
+    const sc = nice(Math.min(...pts.map((p) => p.r), fw.range[0]) - 0.05, Math.max(...pts.map((p) => p.r), fw.range[1]) + 0.05, 5);
+    const px = (i) => m2.l + i / Math.max(1, pts.length - 1) * (W2 - m2.l - m2.r), py = (v) => m2.t + (sc.hi - v) / (sc.hi - sc.lo) * (H2 - m2.t - m2.b);
+    const s2 = svgEl('svg', { viewBox: `0 0 ${W2} ${H2}`, height: H2, role: 'img', 'aria-label': 'Market-implied fed funds rate after each upcoming FOMC meeting' });
+    s2.append(svgEl('rect', { x: m2.l, width: W2 - m2.l - m2.r, y: py(fw.range[1]), height: py(fw.range[0]) - py(fw.range[1]), fill: '#1d1d1d' }));
+    sc.ticks.forEach((t) => { s2.append(svgEl('line', { x1: m2.l, x2: W2 - m2.r, y1: py(t), y2: py(t), stroke: '#222' })); s2.append(svgEl('text', { x: m2.l - 4, y: py(t) + 3, 'text-anchor': 'end' }, t.toFixed(2))); });
+    s2.append(svgEl('path', { fill: 'none', stroke: '#ffa028', 'stroke-width': 2, d: pts.map((p, i) => (i ? 'L' : 'M') + px(i).toFixed(1) + ',' + py(p.r).toFixed(1)).join('') }));
+    const every = W2 < 420 ? 2 : 1;
+    pts.forEach((p, i) => { s2.append(svgEl('circle', { cx: px(i), cy: py(p.r), r: 2.5, fill: '#ffa028' }));
+      if (i % every === 0 || i === pts.length - 1) s2.append(svgEl('text', { x: px(i), y: H2 - 6, 'text-anchor': i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle' }, p.date ? fx.date(p.date).replace(/^\w+, /, '') : 'Now'));
+      if (i) s2.append(svgEl('text', { x: px(i), y: py(p.r) - 6, 'text-anchor': 'middle', fill: '#e8e8e8' }, p.r.toFixed(2))); });
+    pb.replaceChildren(s2);
+    fill($('fw-rows'), mt, [{ f: 'date', fmt: fx.date, cls: 'l sym' }, { f: 'implied_rate', fmt: (v) => v.toFixed(3) + '%' },
+      { f: 'chg_bp_vs_now', fmt: fx.bp, cls: (r) => fx.dir(r.chg_bp_vs_now) }, { f: 'move_bp', fmt: fx.bp, cls: (r) => fx.dir(r.move_bp) },
+      { f: 'p_cut', fmt: pc, cls: (r) => (r.p_cut > 0.5 ? 'dn' : '') }, { f: 'p_hold', fmt: pc, cls: (r) => (r.p_hold > 0.5 ? 'surp' : '') }, { f: 'p_hike', fmt: pc, cls: (r) => (r.p_hike > 0.5 ? 'up' : '') },
+      { node: (r) => { const t = top(r); return rng(t) + ' (' + pc(t.p) + ')'; }, cls: 'l' }]);
+    $('fw-note').textContent = fw.method + ' Sources: ' + fw.source + '.';
+  }
+
   // ---------- calendar, indicators, news ----------
   const PREF = 'mm.view.v1';
   const view = () => Object.assign({ country: 'USD', impact: 'hm', earnings: true, holidays: true, source: '' }, JSON.parse(localStorage.getItem(PREF) || '{}'));
@@ -239,7 +304,7 @@
     const v = view();
     $('cal-country').value = v.country; $('cal-impact').value = v.impact; $('cal-earnings').checked = v.earnings; $('cal-holidays').checked = v.holidays;
     const cal = m.calendar;
-    if (!cal) { fill($('cal-rows'), null, [1, 2, 3, 4, 5, 6, 7], state.loading ? 'Loading…' : 'Calendar unavailable (it comes with the free snapshot).'); }
+    if (!cal) { fill($('cal-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8], state.loading ? 'Loading…' : 'Calendar unavailable (it comes with the free snapshot).'); }
     else {
       const ok = (e) => {
         if (e.kind === 'earnings') return v.earnings;
@@ -253,17 +318,19 @@
       const evs = cal.events.filter(ok), now = Date.now();
       const nextIdx = evs.findIndex((e) => Date.parse(e.time) >= now);
       const tb = $('cal-rows'); tb.replaceChildren();
-      if (!evs.length) tb.append(el('tr', null, el('td', { className: 'msg', colSpan: 7, textContent: 'No events match these filters.' })));
+      if (!evs.length) tb.append(el('tr', null, el('td', { className: 'msg', colSpan: 8, textContent: 'No events match these filters.' })));
       let day = null;
       evs.forEach((e, i) => {
         const d = etDay(e.time);
-        if (d !== day) { day = d; tb.append(el('tr', { className: 'day' }, el('td', { colSpan: 7, textContent: d.toUpperCase() }))); }
+        if (d !== day) { day = d; tb.append(el('tr', { className: 'day' }, el('td', { colSpan: 8, textContent: d.toUpperCase() }))); }
         const tr = el('tr', { className: i < nextIdx || nextIdx === -1 ? 'past' : i === nextIdx ? 'next' : '' },
           el('td', { className: 'l', textContent: e.all_day ? (e.kind === 'earnings' ? 'TBA' : 'All day') : etTime(e.time) }),
           el('td', { className: 'l sym', textContent: e.country || '' }),
           el('td', { className: 'ev', textContent: e.title }),
           el('td', { className: 'l' }, el('span', { className: 'imp ' + String(e.impact || '').replace(/\s/g, '-'), textContent: e.impact || '' })),
-          el('td', { textContent: e.actual || '—' }), el('td', { textContent: e.forecast || '—' }), el('td', { textContent: e.previous || '—' }));
+          el('td', { className: e.surprise ? 'surp ' + SURP[e.surprise][1] : '', textContent: e.actual || '—' }), el('td', { textContent: e.forecast || '—' }),
+          el('td', { className: 'l ' + (e.surprise ? SURP[e.surprise][1] : 'dim') , textContent: e.surprise ? SURP[e.surprise][0] : e.actual ? 'no forecast' : '' }),
+          el('td', { textContent: e.previous || '—' }));
         tb.append(tr);
       });
       $('cal-sub').textContent = `${etDay(cal.from)} → ${etDay(cal.to)} · Times ET · ${evs.length} events`;

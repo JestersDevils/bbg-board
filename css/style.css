@@ -91,3 +91,9 @@ dialog button.primary { background:#ffa028; color:#000; }
 .sent { font-size:10px; padding:0 4px; margin-left:6px; border:1px solid currentColor; }
 .bb-presets { display:flex; gap:4px; flex-wrap:wrap; margin-top:-4px; }
 .bb-presets button { padding:2px 8px; font-size:11px; }
+.bb-fw { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:10px; margin-bottom:6px; }
+.bb-fw-t { color:var(--bb-amber, #ffb000); font-size:11px; margin:0 0 2px; }
+.bb-fw svg text { font: 10px ui-monospace, monospace; fill:#aaa; }
+.surp { font-weight:bold; }
+.bb td.dim { color:var(--bb-dim); }
+.bb-fw .bb-chart { min-height:190px; }

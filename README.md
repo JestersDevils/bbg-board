@@ -83,3 +83,15 @@ start-windows.bat     launcher (Windows)      start-mac-linux.sh  launcher (Mac/
 tools/build.js        rebuilds dist/markets-monitor.html (node tools/build.js)
 dist/markets-monitor.html   everything in one file
 ```
+
+### Fed funds futures · FOMC probabilities
+Implied policy-rate path and cut/hold/hike probabilities for the next 8 FOMC meetings, computed CME FedWatch-style
+from CBOT 30-day fed funds futures (Yahoo `ZQ<month><yy>.CBT`), the effective fed funds rate and target range
+(New York Fed API, no key) and the Fed's meeting calendar. An approximation, not CME's own data.
+
+### Actual vs forecast
+Released economic data show the actual next to the forecast with ▲ above / ▼ below / = in line. Actuals and
+consensus come from the Nasdaq economic calendar (no key); it also fills US releases beyond the Forex Factory week.
+
+### Expected cash open
+The Futures table shows each index future's cash index, last cash close, expected (indicated) cash open and gap.
