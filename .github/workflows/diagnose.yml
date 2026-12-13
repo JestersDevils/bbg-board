@@ -1,0 +1,31 @@
+# Manual check: is the Pages site up, and can a browser reach Alpaca from it?
+name: Diagnose live site
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch site files
+        run: |
+          for p in "" css/style.css js/app.js js/api.js manifest.webmanifest sw.js dist/markets-monitor.html; do
+            curl -s -o /dev/null -w "%{http_code} /$p\n" "https://jestersdevils.github.io/bbg-board/$p"
+          done
+      - name: CORS preflight to Alpaca
+        run: |
+          for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do
+            echo "== $u"
+            curl -s -i -X OPTIONS "$u" -H "Origin: https://jestersdevils.github.io" \
+              -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: apca-api-key-id,apca-api-secret-key" \
+              | grep -iE "^HTTP|access-control" || true
+          done
+      - name: Load site in Chromium
+        run: |
+          npm i --no-save playwright@1.49.1 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1
+          node tools/diagnose.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnose
+          path: diagnose.png
