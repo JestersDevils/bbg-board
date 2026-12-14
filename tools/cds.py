@@ -88,10 +88,32 @@ def _row(r, as_of):
     d1 = _pick(r, 'chg_bp', 'change_bp', 'chg_1d', 'change_1d', 'd1', '1d', 'change', 'chg', 'move', num=True)
     w1 = _pick(r, 'chg_1w_bp', 'chg_1w', 'change_1w', 'w1', '1w', 'wtd', num=True)
     m1 = _pick(r, 'chg_1m_bp', 'chg_1m', 'change_1m', 'm1', '1m', 'mtd', num=True)
+    # MacroFinance's credit table gives changes in percent (chg_pct = 1 day, ret_1w, ret_1m): turn them into bp moves
+    def bp_from_pct(p): return None if p is None or val is None or p <= -100 else round(val - val / (1 + p / 100), 2)
+    if d1 is None: d1 = bp_from_pct(_pick(r, 'chg_pct', 'change_pct', 'pct_1d', num=True))
+    if w1 is None: w1 = bp_from_pct(_pick(r, 'ret_1w', 'pct_1w', num=True))
+    if m1 is None: m1 = bp_from_pct(_pick(r, 'ret_1m', 'pct_1m', num=True))
     tenor = _pick(r, 'tenor', 'maturity') or (re.search(r'\b(\d{1,2}Y)\b', f'{name} {tick}', re.I) or [None, '5Y'])[1]
     when = _pick(r, 'date', 'as_of', 'asof', 'time', 'timestamp', 'updated') or as_of
     return {'name': str(name).strip() or str(tick), 'ticker': str(tick), 'tenor': str(tenor).upper(), 'value_bp': val,
-            'chg_bp': d1, 'chg_1w_bp': w1, 'chg_1m_bp': m1, 'trend': [], 'as_of': str(when)}
+            'chg_bp': d1, 'chg_1w_bp': w1, 'chg_1m_bp': m1, 'trend': _trend(r.get('trend')), 'as_of': str(when)}
+
+def _trend(t):
+    """Sparkline points [[label, value], ...] from a list of numbers, [date, value] pairs or {date, value} dicts."""
+    if isinstance(t, str):
+        try: t = json.loads(t)
+        except Exception: return []
+    if isinstance(t, dict): t = t.get('data') or t.get('values') or list(t.items())
+    out = []
+    for i, p in enumerate(t if isinstance(t, list) else []):
+        if isinstance(p, (int, float)): out.append([i, float(p)])
+        elif isinstance(p, (list, tuple)) and len(p) >= 2:
+            try: out.append([p[0], float(p[1])])
+            except (TypeError, ValueError): pass
+        elif isinstance(p, dict):
+            v = _pick(p, 'value', 'close', 'last', 'v', 'y', num=True)
+            if v is not None: out.append([_pick(p, 'date', 'd', 'x', 't') or i, v])
+    return out[-60:]
 
 def _is_cds(r):
     s = f"{r['name']} {r['ticker']}".lower()
@@ -111,7 +133,10 @@ def fetch_macrofinance():
     except PlanError as e:     # remember it so build() waits a week before asking again
         os.makedirs(CACHE, exist_ok=True); json.dump({'at': time.time(), 'msg': str(e)}, open(_plan_path(), 'w')); raise
     rows = _rows(data)
-    if rows: print('macrofinance credit fields:', sorted(rows[0].keys())[:30])
+    if rows:
+        print('macrofinance credit fields:', sorted(rows[0].keys())[:30])
+        smp = {k: (v if k != 'trend' else (str(v)[:120] + f' [{type(v).__name__}]')) for k, v in rows[0].items() if k != 'url'}
+        print('macrofinance credit sample:', json.dumps(smp, default=str)[:600], f'({len(rows)} rows)')
     else: print('macrofinance credit answer shape:', type(data).__name__, str(data)[:300])
     out = [_row(r, as_of) for r in rows]
     out = [r for r in out if r['value_bp'] is not None]
@@ -135,7 +160,7 @@ def build(errors):
     if blocked and time.time() - blocked['at'] < 7 * 86400:        # plan lacks the data: ask again weekly
         mark('cds', False, blocked['msg'][:200], blocked['at']); return None
     n = len(errors)
-    data, saved = events.cached('cds_macrofinance', 24, fetch_macrofinance, errors, retry_hours=24)
+    data, saved = events.cached('cds_macrofinance_v2', 24, fetch_macrofinance, errors, retry_hours=24)
     if not data:
         mark('cds', False, ('; '.join(errors[n:]) or 'no MacroFinance credit data yet')[:200]); return None
     mark('cds', True, f"{len(data.get('sovereign', []))} sovereign, {len(data.get('corporate', []))} corporate; {calls_this_month()} of {MONTHLY} calls this month", saved)
