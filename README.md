@@ -122,15 +122,15 @@ are recalculated from each new futures price. The header shows each live source:
 |---|---|---|
 | Crypto | Coinbase Exchange WebSocket, tick-by-tick (+ CoinGecko for rankings/market caps) | nothing |
 | US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket, or the quote relay below (polled) when no stock feed is set | Finnhub: free key in Settings |
-| Index futures, cash indices, VIX, DXY, commodities, Treasury yields | iTick (front futures, every minute on the free plan) + Yahoo Finance chart API via a relay, polled every 15 s | runs automatically on the local server (Yahoo only); for the website deploy `worker/live-proxy.js` to a free Cloudflare Worker: **[step-by-step setup](docs/cloudflare-worker-setup.md)** |
+| Index futures, cash indices, VIX, DXY, commodities, Treasury yields | iTick (front futures, every 2 minutes on the free plan) + Yahoo Finance chart API via a relay, polled every 15 s | runs automatically on the local server (Yahoo only); for the website deploy `worker/live-proxy.js` to a free Cloudflare Worker: **[step-by-step setup](docs/cloudflare-worker-setup.md)** |
 | Calendar, news, Fed probabilities, Treasury curve, indicators | snapshot from the GitHub Action | nothing |
 
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
 ### Optional secrets: ITICK_API_KEY, EODHD_API_KEY, MACROFINANCE_API_KEY
-- **ITICK_API_KEY** (itick.org, free plan on `api-free.itick.org`): the build takes ES, NQ and CL single quotes
-  (`ITICK_BUILD_SYMBOLS` repository variable to change, `none` to turn off). For live quotes on the website, put the
+- **ITICK_API_KEY** (itick.org, free plan on `api-free.itick.org`): used by the Cloudflare Worker; the build only
+  calls iTick if the `ITICK_BUILD_SYMBOLS` repository variable lists symbols (e.g. `ES=F,NQ=F,CL=F`). For live quotes on the website, put the
   same key in the Cloudflare Worker: see [docs/cloudflare-worker-setup.md](docs/cloudflare-worker-setup.md).
 
 - **EODHD_API_KEY** (eodhd.com): newer quotes for the cash indices, DXY, FX, yields, mega-caps and sectors. The build

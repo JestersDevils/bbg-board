@@ -47,13 +47,13 @@ SINGLES = {'ES=F': ('future', 'US', 'ES'), 'NQ=F': ('future', 'US', 'NQ'), 'YM=F
            'CL=F': ('future', 'US', 'CL'), 'GC=F': ('future', 'US', 'GC'), 'NG=F': ('future', 'US', 'NG'), 'HG=F': ('future', 'US', 'HG'),
            'SI=F': ('future', 'US', 'SI'), 'ZN=F': ('future', 'US', 'ZN'), 'ZB=F': ('future', 'US', 'ZB'),
            'EURUSD=X': ('forex', 'GB', 'EURUSD'), 'JPY=X': ('forex', 'GB', 'USDJPY'), 'GBPUSD=X': ('forex', 'GB', 'GBPUSD')}
-BUILD_DEFAULT = ['ES=F', 'NQ=F', 'CL=F']
+BUILD_DEFAULT = []   # the Cloudflare Worker uses the iTick allowance; set ITICK_BUILD_SYMBOLS (e.g. ES=F,NQ=F,CL=F) to use it here
 
 def fill(quotes, meta, num):
     """Use iTick quotes that are newer than Yahoo's and agree with it. Returns (received, used, detail)."""
     import pandas as pd
     raw = (os.environ.get('ITICK_BUILD_SYMBOLS') or ','.join(BUILD_DEFAULT)).strip()
-    if raw.lower() == 'none': return 0, 0, 'build iTick calls turned off (ITICK_BUILD_SYMBOLS=none)'
+    if not raw or raw.lower() == 'none': return 0, 0, 'build iTick calls turned off (the Cloudflare Worker uses the allowance; set ITICK_BUILD_SYMBOLS to use it here)'
     want = [x.strip() for x in raw.split(',') if x.strip() in SINGLES and x.strip() in meta][:5]
     got = used = 0; notes = []
     for ysym in want:
