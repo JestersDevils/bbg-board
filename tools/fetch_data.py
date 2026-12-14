@@ -287,7 +287,7 @@ def main(out):
     quotes = build_quotes(daily, intra)
     try: alpaca_fill(quotes)
     except Exception as e:
-        hint = alpaca_hint() if 'rejected' in str(e) or '401' in str(e) or '403' in str(e) else ''
+        hint = alpaca_hint() if 'unauthorized' in str(e).lower() or 'forbidden' in str(e).lower() or 'rejected' in str(e) or '401' in str(e) or '403' in str(e) else ''
         ERRORS.append(f'alpaca quotes: {e}{hint}'); mark('alpaca_quotes', False, f'{e}{hint}')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
