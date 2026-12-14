@@ -1,4 +1,4 @@
-# Manual check: is the Pages site up, and can a browser reach Alpaca from it?
+# Manual check: is the Pages site up, and do the live sources answer?
 name: Diagnose live site
 on: workflow_dispatch
 jobs:
@@ -29,14 +29,6 @@ jobs:
           node -e "const w=new WebSocket('wss://ws-feed.exchange.coinbase.com');let n=0;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD','ETH-USD'],channels:['ticker']}));w.onmessage=(e)=>{const m=JSON.parse(e.data);console.log(m.type,m.product_id||'',m.price||'',m.time||'');if(++n>=5){w.close();process.exit(0)}};setTimeout(()=>{console.log('timeout');process.exit(0)},15000)"
           echo "== coingecko CORS"; curl -s -i "https://api.coingecko.com/api/v3/ping" -H "Origin: https://jestersdevils.github.io" | grep -iE "^HTTP|access-control-allow-origin" || true
           echo "== pages CDN cache headers"; curl -s -I "https://jestersdevils.github.io/bbg-board/data/market.json?t=$(date +%s)" | grep -iE "^HTTP|cache-control|age:|x-cache|last-modified" || true
-      - name: CORS preflight to Alpaca
-        run: |
-          for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do
-            echo "== $u"
-            curl -s -i -X OPTIONS "$u" -H "Origin: https://jestersdevils.github.io" \
-              -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: apca-api-key-id,apca-api-secret-key" \
-              | grep -iE "^HTTP|access-control" || true
-          done
       - name: Load site in Chromium
         run: |
           npm i --no-save playwright@1.49.1 >/dev/null 2>&1

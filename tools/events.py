@@ -329,13 +329,6 @@ def rss(name, url):
         out.append({'title': title, 'url': g('link'), 'source': name, 'time': t, 'summary': summ, 'feed': via})
     return out[:15]
 
-def alpaca_news():
-    from alpaca_data import alpaca_get     # shares the venue detection with the price backfill
-    j = alpaca_get('/v1beta1/news?limit=50&sort=desc&exclude_contentless=true')
-    return [{'title': html.unescape(n.get('headline') or '').strip(), 'url': n.get('url'), 'source': (n.get('source') or 'Benzinga').title() + ' (Alpaca)',
-             'time': n.get('created_at'), 'summary': _clean(n.get('summary')), 'symbols': (n.get('symbols') or [])[:6]}
-            for n in (j or {}).get('news', []) if n.get('headline') and n.get('url')]
-
 def finnhub_news():
     j = json.loads(_get('https://finnhub.io/api/v1/news?category=general&token=' + urllib.parse.quote(FH_KEY)))
     if isinstance(j, dict): raise RuntimeError(j.get('error') or 'unexpected reply')
@@ -356,15 +349,11 @@ def build_news(errors):
         try: x = finnhub_news(); items += x; mark('finnhub_news', True, f'{len(x)} headlines')
         except Exception as e: failed.append(f'Finnhub ({str(e)[:60]})'); mark('finnhub_news', False, e)
     else: mark('finnhub_news', None, 'FINNHUB_API_KEY secret not set')
-    if os.environ.get('ALPACA_KEY_ID') and os.environ.get('ALPACA_SECRET_KEY'):
-        try: x = alpaca_news(); items += x; mark('alpaca_news', True, f'{len(x)} headlines')
-        except Exception as e: failed.append(f'Alpaca/Benzinga ({str(e)[:60]})'); mark('alpaca_news', False, e)
-    else: mark('alpaca_news', None, 'ALPACA_KEY_ID / ALPACA_SECRET_KEY secrets not set')
     bad_rss = 0
     for name, url in RSS:
         try: items += rss(name, url)
         except Exception as e: failed.append(f'{name} ({str(e)[:60]})'); bad_rss += 1
-    bad_names = ', '.join(f.split(' (')[0] for f in failed if not f.startswith(('Finnhub', 'Alpaca')))
+    bad_names = ', '.join(f.split(' (')[0] for f in failed if not f.startswith('Finnhub'))
     mark('rss', bad_rss < len(RSS), f'{len(RSS) - bad_rss} of {len(RSS)} feeds' + (': failed ' + bad_names if bad_rss else ''))
     if failed: errors.append('news feeds unavailable: ' + '; '.join(failed))
     seen, keep = set(), []

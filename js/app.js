@@ -1,6 +1,6 @@
 (() => {
   const C = window.MM_CONFIG, API = window.MM_API;
-  const PROVIDERS = { snapshot: window.MM_SNAPSHOT, alpaca: window.MM_ALPACA };
+  const PROVIDERS = { snapshot: window.MM_SNAPSHOT };
   const $ = (id) => document.getElementById(id);
   const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) Object.assign(e, props); e.append(...kids.filter((k) => k != null)); return e; };
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -93,10 +93,8 @@
 
     // open / close
     $('oc-mode').textContent = live ? 'OPENING GAP' : 'INDICATED OPEN';
-    $('oc-sub').textContent = m.provider === 'alpaca' ? 'Index ETFs · 24h-venue & extended-hours trading as futures proxy' : 'Cash indices · front-month index futures';
-    $('oc-note').textContent = m.provider === 'alpaca'
-      ? 'Indicated open = latest trade after the 4pm close (after-hours, 24-hour venue or pre-market) vs that close.'
-      : 'Indicated open = last cash close × (futures now ÷ futures at that 4pm close). Once the market opens: actual open vs prior close.';
+    $('oc-sub').textContent = 'Cash indices · front-month index futures';
+    $('oc-note').textContent = 'Indicated open = last cash close × (futures now ÷ futures at that 4pm close). Once the market opens: actual open vs prior close.';
     const ops = m.openings || [], max = Math.max(0.25, ...ops.map((r) => Math.abs(r.gap_pct || 0)));
     const bar = (r) => { const g2 = el('i', { className: 'gapbar' }), v = r.gap_pct || 0;
       g2.style.width = Math.round((Math.abs(v) / max) * 60) + 'px'; g2.style.background = v >= 0 ? '#3fe36b' : '#ff4d4d';
@@ -124,15 +122,15 @@
       { node: (r) => fx.pct(op(r).gap_pct), cls: (r) => fx.dir(op(r).gap_pct) }]);
 
     // tables
-    $('idx-sub').textContent = m.provider === 'alpaca' ? 'ETF proxies' : 'Cash indices';
+    $('idx-sub').textContent = 'Cash indices';
     fill($('idx-rows'), qs(m, g.indices), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.open, COL.high, COL.low, COL.ext, COL.vol]);
     fill($('mega-rows'), qs(m, g.megacaps), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.ext, COL.vol]);
-    $('cmdty-sub').textContent = m.provider === 'alpaca' ? 'Futures-tracking ETFs' : 'Front-month futures';
+    $('cmdty-sub').textContent = 'Front-month futures';
     fill($('cmdty-rows'), qs(m, g.commodities), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low]);
 
     // FX
     const fxq = qs(m, g.fx), dxy = fxq[0];
-    $('fx-sub').textContent = m.provider === 'alpaca' ? 'Currency ETFs (UUP ≈ DXY)' : 'ICE Dollar Index & spot FX';
+    $('fx-sub').textContent = 'ICE Dollar Index & spot FX';
     $('dxy-label').textContent = dxy ? dxy.name + ' (' + dxy.display + ')' : 'Dollar Index';
     $('dxy-last').textContent = dxy ? fx.px(dxy.last, dxy) : '—';
     $('dxy-chg').textContent = dxy ? fx.pct(dxy.chg_pct) : '—'; $('dxy-chg').className = dxy ? fx.dir(dxy.chg_pct) : '';
@@ -161,16 +159,6 @@
 
   function renderCurve(m) {
     const cv = m.curve || {}, box = $('curve-chart'), head = $('curve-head');
-    if (cv.kind === 'etf') {
-      $('curve-sub').textContent = 'ETF-implied daily move, bp';
-      $('curve-kpis').replaceChildren(el('div', null, el('span', { textContent: '2s–10s proxy (7–10Y minus 1–3Y)' }), el('b', { className: fx.dir(cv.slope), textContent: cv.slope == null ? '—' : fx.bp(cv.slope) + ' bp' })));
-      $('curve-legend').replaceChildren();
-      head.replaceChildren(el('tr', null, ...['ETF', 'Maturity', 'Duration', 'Last', 'Price %', 'Implied Δyield (bp)'].map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h }))));
-      fill($('curve-rows'), (cv.rows || []).map((r) => Object.assign({ display: r.symbol }, r)), [COL.sym, { f: 'bucket', cls: 'l' }, { f: 'duration', fmt: (v) => v.toFixed(1) }, COL.last,
-        { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'dy_bp', fmt: fx.bp, cls: (r) => fx.dir(r.dy_bp) }]);
-      $('curve-note').textContent = 'Alpaca has no Treasury yields, so moves are inferred from Treasury ETF prices: Δyield ≈ −price % ÷ duration.';
-      return drawBars(box, cv.rows || []);
-    }
     const off = cv.official, liveQ = qs(m, cv.live);
     $('curve-sub').textContent = off ? 'Official curve ' + fx.date(off.date) : 'Live yields';
     const sp = cv.spread_2s10s;
@@ -207,20 +195,6 @@
     box.replaceChildren(svg, tip);
   }
 
-  function drawBars(box, data) {
-    if (!data.length) { box.textContent = '—'; return; }
-    const W = box.clientWidth || 400, H = 170, m = { t: 16, r: 10, b: 22, l: 36 };
-    const ext = Math.max(1, ...data.map((d) => Math.abs(d.dy_bp))) * 1.2, sc = nice(-ext, ext, 5);
-    const y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b), bw = (W - m.l - m.r) / data.length, x = (i) => m.l + i * bw + bw * 0.175;
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Implied daily change in Treasury yield by maturity' });
-    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t)); });
-    data.forEach((d, i) => {
-      svg.append(svgEl('rect', { x: x(i), width: bw * 0.65, y: y(Math.max(0, d.dy_bp)), height: Math.abs(y(d.dy_bp) - y(0)), fill: d.dy_bp >= 0 ? '#3fe36b' : '#ff4d4d' }));
-      svg.append(svgEl('text', { class: 'lbl', x: x(i) + bw * 0.325, y: d.dy_bp >= 0 ? y(d.dy_bp) - 3 : y(d.dy_bp) + 11, 'text-anchor': 'middle' }, fx.bp(d.dy_bp)));
-      svg.append(svgEl('text', { x: x(i) + bw * 0.325, y: H - 6, 'text-anchor': 'middle' }, d.bucket));
-    });
-    box.replaceChildren(svg);
-  }
 
   function renderFairValue(fv, m) {
     const live = !!(fv && fv.cash_open);
@@ -440,7 +414,7 @@
   async function pullNow(auto) {
     const s = API.settings();
     if (!auto) await refresh();                        // newest published data + live crypto right away
-    if (pullTimer || s.provider === 'alpaca') return;  // a pull is already in progress / Alpaca is live already
+    if (pullTimer) return;  // a pull is already in progress
     if (API.proxyAvailable && API.proxyCanPull) {
       if (auto && dataAgeMin() < staleAfterMin()) return;
       pullMsg('Pulling fresh data on this computer…');
@@ -641,15 +615,15 @@
     (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
     const lv = (k, name, offMsg) => { const x = live[k];
       rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
-    lv('stocks', 'Stock stream (Finnhub / Alpaca)', s.finnhubKey || (s.keyId && s.secret) ? 'not started' : 'no Finnhub or Alpaca key in Settings on this device');
-    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey || (s.keyId && s.secret) ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
+    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey ? 'not started' : 'no Finnhub key in Settings on this device');
+    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
     return rows;
   }
   function renderFeeds() {
     const rows = feedRows();
-    const stock = rows.filter((r) => /Yahoo|Alpaca IEX|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
+    const stock = rows.filter((r) => /Yahoo|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
     const worst = (rs) => (rs.some((r) => r.st === 'bad') ? 'bad' : rs.some((r) => r.st === 'warn') ? 'warn' : rs.length ? 'ok' : 'off');
     const others = rows.filter((r) => !stock.includes(r) && r.st !== 'off');
     $('feeds-dots').replaceChildren(dot(worst(stock)), dot(worst(others)));
@@ -668,20 +642,15 @@
   setInterval(renderFeeds, 5000);
 
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec', 'mode'];
-  const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
-  form.elements.provider.addEventListener('change', syncForm);
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec'];
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
   function openSettings() {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
-    $('conn-note').textContent = API.proxyAvailable ? 'Local server detected' + (API.proxyHasKeys ? ': it holds API keys, so keys here are optional.' : '.') : '';
     form.elements.liveOn.checked = !s.liveOff;
-    syncForm();
     if (!dlg.open) dlg.showModal();
   }
   dlg.addEventListener('close', () => {
-    if (dlg.returnValue === 'clear') { const s = API.settings(); delete s.keyId; delete s.secret; API.save(s); return; }
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });

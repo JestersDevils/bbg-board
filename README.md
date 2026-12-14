@@ -9,7 +9,6 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 | Source | What it supplies | Key needed? |
 |---|---|---|
 | **Free snapshot (default)**: Yahoo Finance via [yfinance](https://github.com/ranaroussi/yfinance), the [U.S. Treasury daily par yield curve](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve), and the NYSE calendar via [pandas_market_calendars](https://github.com/rsheftel/pandas_market_calendars) | Cash indices (SPX, NDX, INDU, RTY, VIX), **index futures** (ES, NQ, YM, RTY, TY, US), **ICE Dollar Index (DXY)** and FX pairs, **commodity futures** (CL, CO, NG, RB, HO, GC, SI, HG, PL, corn, wheat, soybeans), **live Treasury yields** (3M, 2Y, 5Y, 10Y, 30Y), the **official 1M–30Y curve**, sectors and mega-caps | No |
-| **Alpaca** (optional, in Settings) | Stock and ETF prices only. Futures, yields and DXY become ETF proxies | Free Alpaca keys |
 
 **How the free snapshot works:** browsers can't call Yahoo directly because it blocks cross-site requests. Instead, the GitHub Action in `.github/workflows/pages.yml` runs `tools/fetch_data.py` about every 10 minutes, Sunday to Friday. It publishes `data/market.json` together with the site, and the app reads that file. Each device needs no keys and no setup. Expect data about 10–25 minutes behind the market: up to 10 minutes from the schedule, plus 10–15 minutes of exchange delay on Yahoo. Yahoo data is unofficial and for personal use. GitHub pauses scheduled workflows in repos with no activity for 60 days, so push any commit to restart them.
 
@@ -38,38 +37,23 @@ The free key allows 25 calls a day, so earnings and indicators are cached and re
 
 **Single file:** `dist/markets-monitor.html` also reads the online snapshot.
 
-### Alpaca (optional)
-Sign up at https://alpaca.markets. A paper-trading account is enough. Create API keys, then choose **Settings → Data source → Alpaca** and paste them. If a browser blocks direct calls, use the local server.
-
 ## Settings
 | Setting | Notes |
 |---|---|
-| Data source | Free snapshot (default) or Alpaca |
-| Refresh data every | Seconds between refreshes; default 300 (5 min), 0 = off, minimum 15 |
-| Quote feed | *Consolidated, 15-min delayed* (free, default) · *IEX real-time* (free, IEX volume only) · *SIP real-time* (paid Alpaca data plan) |
-| Intraday chart feed | IEX (free) or SIP (paid) |
-| Account | Paper or Live: only the market clock uses this |
-| Connection | Auto uses the local server when the app is served by it |
+| Auto-refresh | Market schedule (default), fixed interval, or off |
+| Live streaming | Finnhub key for stock/FX streaming, quote relay URL, poll interval |
+| GitHub token | Optional: lets ⟳ REFRESH start a new data build right away |
 
-Keys are saved only in that browser's localStorage. **CLEAR KEYS** removes them.
-
-## Alpaca mode: ETF proxies
-Alpaca's stock data has no futures, index levels, DXY or yields. In Alpaca mode:
-- Futures are SPY, QQQ, DIA and IWM trading in extended hours and on the 24-hour venue.
-- The Treasury curve comes from Treasury ETFs: Δyield ≈ −price % ÷ duration.
-- The Dollar Index is UUP, and FX uses currency ETFs.
-- Commodities use commodity ETFs.
-
-Alpaca symbol lists live in `js/config.js`. Snapshot symbols live in `tools/fetch_data.py`.
+Keys and tokens are saved only in that browser's localStorage.
 
 ## Files
 ```
 index.html            app page (multi-file version)
 css/style.css         styles
-js/config.js          symbols, names, durations, defaults
+js/config.js          data locations and defaults
+js/settings.js        browser settings + local-server detection
 js/app.js             rendering, settings, refresh
 js/providers/snapshot.js   reads the free market.json snapshot
-js/providers/alpaca*.js    optional Alpaca source (REST calls + derived numbers)
 tools/fetch_data.py   builds market.json (Yahoo via yfinance, U.S. Treasury, NYSE calendar)
 tools/events.py       calendar, earnings, US data, news (Forex Factory, Alpha Vantage, RSS)
 tools/requirements.txt  Python packages for fetch_data.py
@@ -77,7 +61,7 @@ manifest.webmanifest  PWA manifest      sw.js  offline app shell
 .github/workflows/pages.yml     builds data + deploys Pages (every 10 min)
 .github/workflows/diagnose.yml  manual live-site check
 icons/                app icons
-server/server.js      local server + Alpaca forwarder (Node, no dependencies)
+server/server.js      local server + live quote relay (Node, no dependencies)
 server/server.py      same in Python
 start-windows.bat     launcher (Windows)      start-mac-linux.sh  launcher (Mac/Linux)
 tools/build.js        rebuilds dist/markets-monitor.html (node tools/build.js)
@@ -138,16 +122,13 @@ are recalculated from each new futures price. The header shows each live source:
 |---|---|---|
 | Crypto | Coinbase Exchange WebSocket, tick-by-tick (+ CoinGecko for rankings/market caps) | nothing |
 | US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket, or the quote relay below (polled) when no stock feed is set | Finnhub: free key in Settings |
-| …or US stocks & ETFs | Alpaca IEX WebSocket | free Alpaca keys (Settings) |
 | Index futures, cash indices, VIX, DXY, commodities, Treasury yields | Yahoo Finance chart API via a relay, polled every 15 s | runs automatically on the local server; for the website deploy `worker/live-proxy.js` (Cloudflare Workers, free) and paste its URL in Settings |
 | Calendar, news, Fed probabilities, Treasury curve, indicators | snapshot from the GitHub Action | nothing |
 
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
-### Optional secrets: FINNHUB_API_KEY, ALPACA_KEY_ID, ALPACA_SECRET_KEY
+### Optional secret: FINNHUB_API_KEY
 Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News
 and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's.
-With the two Alpaca secrets (a free Alpaca account's API key ID and secret), it adds Alpaca's Benzinga market news and
-fills US stock/ETF prices from Alpaca's IEX feed when they're newer than Yahoo's. Secrets stay on GitHub; the page
-never receives them. (For tick-by-tick streaming in the browser, enter keys in ⚙ SETTINGS on that device.)
+Secrets stay on GitHub; the page never receives them. (For tick-by-tick streaming in the browser, enter keys in ⚙ SETTINGS on that device.)

@@ -167,7 +167,6 @@
     <p><b>Free snapshot (default, no keys):</b> a GitHub Action fetches Yahoo Finance data (via the open-source yfinance library), the U.S. Treasury's official daily par yield curve, and the NYSE calendar every 5 minutes from Sunday 5pm to Friday 5pm New York time (every 30 minutes otherwise) and publishes it with this site. ⟳ REFRESH always loads the newest copy and live crypto prices; with a GitHub token (Settings) it also starts a brand-new data pull. Exchange quotes on Yahoo can be delayed 10–15 minutes, so allow roughly 10–25 minutes in total. Yahoo data is unofficial and for personal use.</p>
     <p><b>Indicated open</b> = last cash close × (futures now ÷ futures at that 4pm close): ES→S&amp;P 500, NQ→Nasdaq 100, YM→Dow, RTY→Russell 2000. Once the market opens, the table shows the actual open versus the prior close.</p>
     <p><b>Calendar &amp; news:</b> economic events from the Forex Factory weekly calendar feed; later days from the official BLS release schedule and Fed FOMC calendar; earnings and latest US data from Alpha Vantage (your API key, stored as a GitHub secret, never in the page). Headlines from CNBC, Financial Times, New York Times, Wall Street Journal, MarketWatch, Yahoo Finance and the Federal Reserve (RSS), and AP and Reuters via Google News. Headlines link to the publishers; some sites need a subscription.</p>
-    <p><b>Alpaca (optional, your keys):</b> stock and ETF prices only, so futures, yields and the Dollar Index are replaced by ETF proxies.</p>
   </details>
   <footer class="bb-foot" id="foot">—</footer>
 </div>
@@ -176,16 +175,6 @@
   <form method="dialog" id="settings-form">
     <h2 class="bb-h"><span>SETTINGS</span></h2>
     <div class="bb-form" id="form-body">
-      <label>Data source<select name="provider"><option value="snapshot">Free snapshot: Yahoo Finance + U.S. Treasury (no key)</option><option value="alpaca">Alpaca (your API keys)</option></select></label>
-      <div class="alpaca-only bb-form">
-      <label>API key ID<input name="keyId" autocomplete="off" spellcheck="false"></label>
-      <label>API secret key<input name="secret" type="password" autocomplete="off" spellcheck="false"></label>
-      <label>Account<select name="env"><option value="paper">Paper</option><option value="sandbox">Sandbox / demo (Broker API)</option><option value="live">Live</option></select></label>
-      <label>Quote feed<select name="feed"><option value="delayed_sip">Consolidated, 15-min delayed (free)</option><option value="iex">IEX real-time (free, partial volume)</option><option value="sip">SIP real-time (paid plan)</option></select></label>
-      <label>Intraday chart feed<select name="intradayFeed"><option value="iex">IEX real-time (free)</option><option value="sip">SIP (paid plan)</option></select></label>
-      <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
-      <p class="bb-note" id="conn-note"></p>
-      </div>
       <label>Auto-refresh<select name="refreshMode"><option value="market">Market schedule: every 5 min Sun 5pm–Fri 5pm ET, every 30 min otherwise (default)</option><option value="fixed">Fixed interval (below)</option><option value="off">Off</option></select></label>
       <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
       <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
@@ -195,12 +184,11 @@
       <label>Finnhub API key (free, finnhub.io) — real-time US stocks, ETFs and FX<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
       <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="automatic on the local server · or https://….workers.dev"></label>
       <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
-      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key) or, if you entered Alpaca keys above, Alpaca's free IEX feed. Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
+      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key). Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
       </fieldset>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
       <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
-      <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
-      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" class="alpaca-only" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>
+      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="save" class="primary">SAVE</button></div>
     </div>
   </form>
 </dialog>
@@ -232,9 +220,7 @@
   </form>
 </dialog>
 <script src="js/config.js"></script>
-<script src="js/providers/alpaca-api.js"></script>
-<script src="js/providers/alpaca-calc.js"></script>
-<script src="js/providers/alpaca.js"></script>
+<script src="js/settings.js"></script>
 <script src="js/providers/snapshot.js"></script>
 <script src="js/live.js"></script>
 <script src="js/layout.js"></script>

@@ -233,27 +233,6 @@ def build_fairvalue(openings, quotes, clk):
             'method': 'Fair value = cash index x (T-bill rate - dividend yield) x days to expiry / 360 (contract matched from the observed basis). Premium = futures - cash; '
                       'futures above cash + fair value point to a higher open. With the cash market closed, FV-implied open = futures / (1 + carry).'}
 
-from alpaca_data import alpaca_get, alpaca_hint
-
-def alpaca_fill(quotes):
-    """Fill US stock/ETF quotes Yahoo missed (or that are older) from Alpaca's free IEX snapshots."""
-    syms = [s for s in GROUPS['megacaps'] + GROUPS['sectors']]
-    j = alpaca_get('/v2/stocks/snapshots?feed=iex&symbols=' + ','.join(syms))
-    if j is None: mark('alpaca_quotes', None, 'ALPACA_KEY_ID / ALPACA_SECRET_KEY secrets not set'); return
-    n = 0
-    for sym, sn in (j or {}).items():
-        tr, db, pb = sn.get('latestTrade') or {}, sn.get('dailyBar') or {}, sn.get('prevDailyBar') or {}
-        if not tr.get('p') or not pb.get('c'): continue
-        q, t = quotes.get(sym), pd.Timestamp(tr['t'])
-        if q and q.get('time') and pd.Timestamp(q['time']) >= t: continue
-        disp, name, kind = Q[sym]
-        new = dict(q or {'symbol': sym, 'display': disp, 'name': name, 'kind': kind}, last=num(tr['p']), prev_close=num(pb['c']),
-                   open=num(db.get('o')), high=num(db.get('h')), low=num(db.get('l')), volume=num(db.get('v'), 0), time=t.isoformat(), src='Alpaca IEX')
-        new['chg'] = num(new['last'] - new['prev_close']); new['chg_pct'] = round((new['last'] / new['prev_close'] - 1) * 100, 2)
-        quotes[sym] = new; n += 1
-    ERRORS[:] = [e for e in ERRORS if not (e.endswith(': no daily data') and e.split(':')[0] in quotes)]
-    print(f'alpaca: {len(j or {})} snapshots, {n} quotes newer than Yahoo used')
-    mark('alpaca_quotes', bool(j), f'{len(j or {})} snapshots, {n} newer than Yahoo used')
 
 # ---- Treasury curve ----------------------------------------------------------------------
 TENORS = [('1 Mo', '1M', 1/12), ('2 Mo', '2M', 2/12), ('3 Mo', '3M', .25), ('4 Mo', '4M', 1/3), ('6 Mo', '6M', .5), ('1 Yr', '1Y', 1), ('2 Yr', '2Y', 2), ('3 Yr', '3Y', 3),
@@ -285,10 +264,6 @@ def main(out):
     daily = download(syms, period='10d', interval='1d')
     intra = download(syms, period='5d', interval='5m', prepost=True)
     quotes = build_quotes(daily, intra)
-    try: alpaca_fill(quotes)
-    except Exception as e:
-        hint = alpaca_hint() if 'unauthorized' in str(e).lower() or 'forbidden' in str(e).lower() or 'rejected' in str(e) or '401' in str(e) or '403' in str(e) else ''
-        ERRORS.append(f'alpaca quotes: {e}{hint}'); mark('alpaca_quotes', False, f'{e}{hint}')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
     try: fairvalue = build_fairvalue(openings, quotes, clk)
@@ -333,11 +308,11 @@ def main(out):
             ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
-    ny = sum(1 for q in quotes.values() if q.get('src') != 'Alpaca IEX')
+    ny = len(quotes)
     mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
-    FEEDS = [('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'), ('Prices', 'alpaca_quotes', 'Alpaca IEX stock prices'),
+    FEEDS = [('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
              ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
-             ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'alpaca_news', 'Alpaca / Benzinga news'), ('News', 'rss', 'Publisher RSS feeds'),
+             ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
              ('Calendar', 'ff_thisweek', 'Forex Factory calendar'), ('Calendar', 'fomc_schedule', 'Fed FOMC calendar'), ('Calendar', 'bls_schedule', 'BLS release schedule')]
     nq = [k for k in STATUS if k.startswith('nasdaq_')]

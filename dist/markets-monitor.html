@@ -80,7 +80,6 @@ dialog button { font:inherit; background:#111; color:#ffa028; border:1px solid #
 dialog button.primary { background:#ffa028; color:#000; }
 .bb-note { color:#8a8a8a; }
 .bb-form .bb-form { padding:0; }
-.bb-form.hide-alpaca .alpaca-only { display:none; }
 .bb-chart .lbl { fill:#e8e8e8; }
 .stale { color:#ffcc00; }
 .bb-controls { display:flex; flex-wrap:wrap; gap:6px 14px; margin:0 0 6px; color:var(--bb-dim); }
@@ -314,7 +313,6 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
     <p><b>Free snapshot (default, no keys):</b> a GitHub Action fetches Yahoo Finance data (via the open-source yfinance library), the U.S. Treasury's official daily par yield curve, and the NYSE calendar every 5 minutes from Sunday 5pm to Friday 5pm New York time (every 30 minutes otherwise) and publishes it with this site. ⟳ REFRESH always loads the newest copy and live crypto prices; with a GitHub token (Settings) it also starts a brand-new data pull. Exchange quotes on Yahoo can be delayed 10–15 minutes, so allow roughly 10–25 minutes in total. Yahoo data is unofficial and for personal use.</p>
     <p><b>Indicated open</b> = last cash close × (futures now ÷ futures at that 4pm close): ES→S&amp;P 500, NQ→Nasdaq 100, YM→Dow, RTY→Russell 2000. Once the market opens, the table shows the actual open versus the prior close.</p>
     <p><b>Calendar &amp; news:</b> economic events from the Forex Factory weekly calendar feed; later days from the official BLS release schedule and Fed FOMC calendar; earnings and latest US data from Alpha Vantage (your API key, stored as a GitHub secret, never in the page). Headlines from CNBC, Financial Times, New York Times, Wall Street Journal, MarketWatch, Yahoo Finance and the Federal Reserve (RSS), and AP and Reuters via Google News. Headlines link to the publishers; some sites need a subscription.</p>
-    <p><b>Alpaca (optional, your keys):</b> stock and ETF prices only, so futures, yields and the Dollar Index are replaced by ETF proxies.</p>
   </details>
   <footer class="bb-foot" id="foot">—</footer>
 </div>
@@ -323,16 +321,6 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
   <form method="dialog" id="settings-form">
     <h2 class="bb-h"><span>SETTINGS</span></h2>
     <div class="bb-form" id="form-body">
-      <label>Data source<select name="provider"><option value="snapshot">Free snapshot: Yahoo Finance + U.S. Treasury (no key)</option><option value="alpaca">Alpaca (your API keys)</option></select></label>
-      <div class="alpaca-only bb-form">
-      <label>API key ID<input name="keyId" autocomplete="off" spellcheck="false"></label>
-      <label>API secret key<input name="secret" type="password" autocomplete="off" spellcheck="false"></label>
-      <label>Account<select name="env"><option value="paper">Paper</option><option value="sandbox">Sandbox / demo (Broker API)</option><option value="live">Live</option></select></label>
-      <label>Quote feed<select name="feed"><option value="delayed_sip">Consolidated, 15-min delayed (free)</option><option value="iex">IEX real-time (free, partial volume)</option><option value="sip">SIP real-time (paid plan)</option></select></label>
-      <label>Intraday chart feed<select name="intradayFeed"><option value="iex">IEX real-time (free)</option><option value="sip">SIP (paid plan)</option></select></label>
-      <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
-      <p class="bb-note" id="conn-note"></p>
-      </div>
       <label>Auto-refresh<select name="refreshMode"><option value="market">Market schedule: every 5 min Sun 5pm–Fri 5pm ET, every 30 min otherwise (default)</option><option value="fixed">Fixed interval (below)</option><option value="off">Off</option></select></label>
       <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
       <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
@@ -342,12 +330,11 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
       <label>Finnhub API key (free, finnhub.io) — real-time US stocks, ETFs and FX<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
       <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="automatic on the local server · or https://….workers.dev"></label>
       <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
-      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key) or, if you entered Alpaca keys above, Alpaca's free IEX feed. Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
+      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key). Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
       </fieldset>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
       <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
-      <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
-      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="clear" id="btn-clear" class="alpaca-only" formnovalidate>CLEAR KEYS</button><button value="save" class="primary">SAVE</button></div>
+      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="save" class="primary">SAVE</button></div>
     </div>
   </form>
 </dialog>
@@ -379,255 +366,38 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
   </form>
 </dialog>
 <script>
-// Symbols, names and fixed assumptions. Edit freely.
+// App settings and data locations. Edit freely.
 window.MM_CONFIG = {
-  // Free snapshot built by the GitHub Action (tools/fetch_data.py). Tried in order.
+  // Free snapshot built by the GitHub Action (tools/fetch_data.py). Tried in order; the newest copy wins.
   snapshotUrls: ['data/market.json', 'https://jestersdevils.github.io/bbg-board/data/market.json'],
-  // ---- Alpaca provider settings (optional source) ----
-  groups: {
-    indices: ['SPY', 'QQQ', 'DIA', 'IWM', 'VIXY'],
-    sectors: ['XLK', 'XLC', 'XLY', 'XLF', 'XLI', 'XLV', 'XLE', 'XLB', 'XLP', 'XLU', 'XLRE'],
-    megacaps: ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'AVGO', 'TSLA'],
-    treasuries: ['SHY', 'IEI', 'IEF', 'TLH', 'TLT'],
-    fx: ['UUP', 'FXE', 'FXY', 'FXB', 'FXC', 'FXF'],
-    commodities: ['GLD', 'SLV', 'PPLT', 'CPER', 'USO', 'BNO', 'UNG', 'UGA', 'CORN', 'WEAT', 'DBA', 'DBC'],
-  },
-  openSymbols: ['SPY', 'QQQ', 'DIA', 'IWM'],
-  tape: ['SPY', 'QQQ', 'DIA', 'IWM', 'VIXY', 'UUP', 'TLT', 'GLD', 'USO', 'UNG', 'CPER'],
-  // Approximate effective durations (years) used to turn Treasury ETF price moves into yield moves.
-  treasuryBuckets: { SHY: ['1–3Y', 1.9], IEI: ['3–7Y', 4.3], IEF: ['7–10Y', 7.1], TLH: ['10–20Y', 11.6], TLT: ['20Y+', 16.0] },
-  lineColors: { SPY: '#ffa028', QQQ: '#33ccff', DIA: '#e6e6e6', IWM: '#ff66cc' },
-  names: {
-    SPY: 'S&P 500', QQQ: 'Nasdaq 100', DIA: 'Dow Jones 30', IWM: 'Russell 2000', VIXY: 'VIX short-term futures',
-    XLK: 'Technology', XLF: 'Financials', XLV: 'Health Care', XLY: 'Cons. Discretionary', XLC: 'Communication', XLI: 'Industrials',
-    XLP: 'Cons. Staples', XLE: 'Energy', XLU: 'Utilities', XLB: 'Materials', XLRE: 'Real Estate',
-    AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'Nvidia', AMZN: 'Amazon', GOOGL: 'Alphabet', META: 'Meta', TSLA: 'Tesla', AVGO: 'Broadcom',
-    SHY: '1–3Y Treasury', IEI: '3–7Y Treasury', IEF: '7–10Y Treasury', TLH: '10–20Y Treasury', TLT: '20Y+ Treasury',
-    UUP: 'US Dollar Index (long USD)', FXE: 'Euro', FXY: 'Japanese yen', FXB: 'British pound', FXC: 'Canadian dollar', FXF: 'Swiss franc',
-    GLD: 'Gold', SLV: 'Silver', PPLT: 'Platinum', CPER: 'Copper', USO: 'WTI crude', BNO: 'Brent crude', UNG: 'Natural gas', UGA: 'Gasoline',
-    DBA: 'Agriculture basket', CORN: 'Corn', WEAT: 'Wheat', DBC: 'Broad commodities',
-  },
-  defaults: { provider: 'snapshot', env: 'paper', feed: 'delayed_sip', intradayFeed: 'iex', refreshSec: 300, refreshMode: 'market', mode: 'auto' },
+  defaults: { provider: 'snapshot', refreshSec: 300, refreshMode: 'market' },
   github: { repo: 'JestersDevils/bbg-board', workflow: 'pages.yml', ref: 'main' },
   cryptoApi: 'https://api.coingecko.com/api/v3',
 };
 </script>
 <script>
-// Alpaca REST access. Direct from the browser, or through the bundled local server (/proxy/...).
+// Settings (stored in this browser) and detection of the bundled local server.
 window.MM_API = (() => {
   const KEY = 'mm.settings.v1';
   const settings = () => {
     const s = Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
     if (!s.refreshV2) { if (+s.refreshSec === 60) s.refreshSec = MM_CONFIG.defaults.refreshSec; s.refreshV2 = true; } // old 60 s default → 5 min
     if (!s.refreshV3) { s.refreshMode = +s.refreshSec === 0 ? 'off' : +s.refreshSec === 300 || !s.refreshSec ? 'market' : 'fixed'; s.refreshV3 = true; }
+    if (s.keyId || s.secret || s.provider === 'alpaca') { delete s.keyId; delete s.secret; delete s.env; s.provider = 'snapshot'; localStorage.setItem(KEY, JSON.stringify(s)); } // Alpaca removed
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-  let proxyAvailable = null, proxyHasKeys = false, proxyCanPull = false, proxyCanLive = false;
-
+  let proxyAvailable = null, proxyCanPull = false, proxyCanLive = false;
   async function detectProxy() {
     if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
-  const useProxy = () => { const s = settings(); return s.mode === 'proxy' || (s.mode === 'auto' && proxyAvailable); };
-  const hasCredentials = () => { const s = settings(); return (s.keyId && s.secret) || (useProxy() && proxyHasKeys); };
-
-  async function get(kind, path, params) {
-    const s = settings();
-    const qs = new URLSearchParams(params || {}).toString();
-    const base = useProxy()
-      ? (kind === 'data' ? 'proxy/data' : 'proxy/trade')
-      : (kind === 'data' ? (s.env === 'sandbox' ? 'https://data.sandbox.alpaca.markets' : 'https://data.alpaca.markets')
-        : s.env === 'live' ? 'https://api.alpaca.markets' : s.env === 'sandbox' ? 'https://broker-api.sandbox.alpaca.markets' : 'https://paper-api.alpaca.markets');
-    const headers = { Accept: 'application/json' };
-    if (s.keyId && s.secret) { headers['APCA-API-KEY-ID'] = s.keyId; headers['APCA-API-SECRET-KEY'] = s.secret; }
-    if (useProxy()) headers['X-Alpaca-Env'] = s.env;
-    let r;
-    try { r = await fetch(`${base}${path}${qs ? '?' + qs : ''}`, { headers, cache: 'no-store' }); }
-    catch (e) {
-      throw new Error(useProxy() ? 'Local server unreachable.' : 'Network/CORS error calling Alpaca directly. Start the bundled local server (see README) or switch Connection to "Local server".');
-    }
-    const text = await r.text();
-    let body; try { body = JSON.parse(text); } catch (e) { body = { message: text }; }
-    if (!r.ok) {
-      const what = kind === 'data' ? 'market data' : 'market clock';
-      const detail = body && typeof body.message === 'string' && !/^\s*</.test(body.message) ? body.message : r.statusText;
-      const err = new Error(
-        r.status === 401 ? `Alpaca rejected your API keys (401) for ${what}. Check the key ID and secret in SETTINGS (no spaces), and that the keys haven't been regenerated.`
-        : r.status === 403 ? `Alpaca refused ${what} (403): ${detail || 'your data plan may not include this feed'}. Try a different Quote feed in SETTINGS.`
-        : r.status === 429 ? 'Alpaca rate limit reached (429). Increase the auto-refresh interval in SETTINGS.'
-        : `Alpaca error ${r.status} for ${what}: ${detail}`);
-      err.status = r.status; throw err;
-    }
-    return body;
-  }
-
-  const snapshots = async (symbols, feed) => {
-    const b = await get('data', '/v2/stocks/snapshots', { symbols: symbols.join(','), feed });
-    return b && b.snapshots ? b.snapshots : b;
-  };
-  async function clock() {
-    try { return await get('trade', '/v2/clock'); }
-    catch (e) {
-      if (e.status !== 401 && e.status !== 403) throw e;
-      const s = settings(), other = s.env === 'live' ? 'paper' : 'live';
-      save(Object.assign(s, { env: other }));               // try the other account type once
-      try { const c = await get('trade', '/v2/clock'); return c; }
-      catch (e2) { save(Object.assign(settings(), { env: s.env })); throw e; }
-    }
-  }
-  async function bars(symbols, feed, days) {
-    const start = new Date(Date.now() - days * 864e5).toISOString();
-    const out = {}; let token = null, pages = 0;
-    do {
-      const p = { symbols: symbols.join(','), timeframe: '15Min', start, limit: 10000, feed, sort: 'asc' };
-      if (token) p.page_token = token;
-      const b = await get('data', '/v2/stocks/bars', p);
-      Object.entries(b.bars || {}).forEach(([k, v]) => { (out[k] = out[k] || []).push(...v); });
-      token = b.next_page_token; pages++;
-    } while (token && pages < 5);
-    return out;
-  }
-  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
+  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
 })();
-</script>
-<script>
-// Pure functions: Alpaca answers in, display rows out.
-window.MM_CALC = (() => {
-  const day = (t) => (t ? String(t).slice(0, 10) : null);
-  const r2 = (x) => Math.round(x * 100) / 100;
-
-  function flatten(snaps) {
-    return Object.keys(snaps || {}).sort().map((sym) => {
-      const s = snaps[sym] || {}, db = s.dailyBar || {}, pb = s.prevDailyBar || {}, mb = s.minuteBar || {};
-      return { symbol: sym, session_date: day(db.t), open: db.o ?? null, high: db.h ?? null, low: db.l ?? null, close: db.c ?? null,
-        volume: db.v ?? null, prev_date: day(pb.t), prev_close: pb.c ?? null, last_bar_time: mb.t ?? null, last_bar_close: mb.c ?? null };
-    });
-  }
-
-  function board(rows) {
-    const ok = (a, b) => a != null && b != null && b !== 0;
-    return rows.map((q) => Object.assign({}, q, {
-      last: q.close,
-      chg: ok(q.close, q.prev_close) ? r2(q.close - q.prev_close) : null,
-      chg_pct: ok(q.close, q.prev_close) ? r2((q.close / q.prev_close - 1) * 100) : null,
-    }));
-  }
-
-  function openings(eq, overnight, clock, symbols) {
-    const c = clock || {};
-    const off = /^[+-]\d\d:\d\d$/.test((c.next_open || '').slice(-6)) ? c.next_open.slice(-6) : '-05:00';
-    const nextDate = (c.next_open || '').slice(0, 10);
-    return symbols.map((sym) => {
-      const q = eq.find((r) => r.symbol === sym); if (!q) return null;
-      const o = overnight.find((r) => r.symbol === sym) || {};
-      const row = { symbol: sym, on24_px: o.last_bar_close ?? null, on24_time: o.last_bar_time ?? null };
-      if (c.is_open) {
-        Object.assign(row, { mode: 'live', session_date: q.session_date, prev_close: q.prev_close, open: q.open, high: q.high, low: q.low,
-          close: q.close, ref_close: q.prev_close, indicated: q.open, basis: 'Actual open', as_of: null });
-      } else {
-        const pre = q.session_date === nextDate;
-        const s = pre ? { date: q.prev_date, prev_close: null, open: null, high: null, low: null, close: q.prev_close }
-                      : { date: q.session_date, prev_close: q.prev_close, open: q.open, high: q.high, low: q.low, close: q.close };
-        const closeT = Date.parse(s.date + 'T16:00:00' + off);
-        const preStart = Date.parse(nextDate + 'T04:00:00' + off);
-        const best = [
-          { t: q.last_bar_time, px: q.last_bar_close, venue: 'ext' },
-          { t: o.last_bar_time, px: o.last_bar_close, venue: 'Overnight (24h venue)' },
-        ].filter((x) => x.t && x.px != null && Date.parse(x.t) > closeT).sort((a, b) => Date.parse(b.t) - Date.parse(a.t))[0];
-        Object.assign(row, { mode: 'closed', session_date: s.date, prev_close: s.prev_close, open: s.open, high: s.high, low: s.low,
-          close: s.close, ref_close: s.close, indicated: best ? best.px : s.close,
-          basis: !best ? 'No trades since close' : best.venue !== 'ext' ? best.venue : Date.parse(best.t) >= preStart ? 'Pre-market' : 'After-hours',
-          as_of: best ? best.t : null });
-      }
-      row.day_chg_pct = row.close != null && row.prev_close ? r2((row.close / row.prev_close - 1) * 100) : null;
-      row.gap = row.indicated != null && row.ref_close != null ? r2(row.indicated - row.ref_close) : null;
-      row.gap_pct = row.indicated != null && row.ref_close ? r2((row.indicated / row.ref_close - 1) * 100) : null;
-      return row;
-    }).filter(Boolean);
-  }
-
-  function curve(treasuries, buckets) {
-    return Object.keys(buckets).map((sym) => {
-      const q = treasuries.find((r) => r.symbol === sym);
-      if (!q || q.close == null || !q.prev_close) return null;
-      const pct = (q.close / q.prev_close - 1) * 100, dur = buckets[sym][1];
-      return { symbol: sym, bucket: buckets[sym][0], duration: dur, last: q.close, chg_pct: r2(pct), dy_bp: Math.round((-pct / dur) * 1000) / 10 };
-    }).filter(Boolean);
-  }
-
-  const etFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  function et(t) {
-    const p = Object.fromEntries(etFmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-    return { date: `${p.year}-${p.month}-${p.day}`, min: (+p.hour % 24) * 60 + +p.minute };
-  }
-  function intraday(barsBySym) {
-    const rows = [];
-    Object.entries(barsBySym || {}).forEach(([sym, list]) => list.forEach((b) => rows.push(Object.assign({ symbol: sym, t: b.t, o: b.o, c: b.c }, et(b.t)))));
-    rows.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
-    const reg = (r) => r.min >= 570 && r.min < 960;
-    const dates = [...new Set(rows.filter(reg).map((r) => r.date))].sort();
-    const d = dates[dates.length - 1], prev = dates[dates.length - 2];
-    if (!d) return { session: null, points: [] };
-    const points = [...new Set(rows.map((r) => r.symbol))].sort().flatMap((sym) => {
-      const mine = rows.filter((r) => r.symbol === sym);
-      const pr = mine.filter((r) => r.date === prev && reg(r)), tr = mine.filter((r) => r.date === d && reg(r));
-      const base = pr.length ? pr[pr.length - 1].c : tr.length ? tr[0].o : null;
-      return mine.filter((r) => r.date === d && r.min >= 240 && r.min < 1200)
-        .map((r) => ({ symbol: sym, t: Date.parse(r.t), minute: r.min, regular: reg(r), close: r.c, pct: base ? Math.round((r.c / base - 1) * 10000) / 100 : null }));
-    });
-    return { session: d, points };
-  }
-  return { flatten, board, openings, curve, intraday };
-})();
-</script>
-<script>
-// Optional source: Alpaca market data with the user's own keys. Uses ETF proxies (no futures/yields on Alpaca).
-window.MM_ALPACA = {
-  label: 'Alpaca (your API keys · ETF proxies)',
-  needsKeys: true,
-  async load() {
-    const C = MM_CONFIG, API = MM_API, K = MM_CALC, s = API.settings(), g = C.groups;
-    if (!API.hasCredentials()) throw Object.assign(new Error('Add your Alpaca API key ID and secret in SETTINGS, or switch Data source to the free snapshot.'), { needsKeys: true });
-    const syms = [...new Set(Object.values(g).flat())];
-    const errors = [];
-    const job = async (fn, optional) => { try { return await fn(); } catch (e) { if (!optional) errors.push(e.message); return undefined; } };
-    const [snaps, over, clock, bars] = await Promise.all([
-      job(() => API.snapshots(syms, s.feed)), job(() => API.snapshots(C.openSymbols, 'overnight'), true),
-      job(() => API.clock()), job(() => API.bars(C.openSymbols, s.intradayFeed, 5)),
-    ]);
-    if (!snaps) throw new Error(errors[0] || 'Alpaca returned no data.');
-    const flat = K.flatten(snaps), board = K.board(flat);
-    const quotes = {};
-    board.forEach((q) => { quotes[q.symbol] = Object.assign({ display: q.symbol, name: C.names[q.symbol] || q.symbol, kind: 'cash', time: q.last_bar_time },
-      q, C.groups.fx.includes(q.symbol) ? { usd_up: q.symbol === 'UUP' ? 1 : -1 } : {}); });
-    const openings = clock ? K.openings(flat, over ? K.flatten(over) : [], clock, C.openSymbols).map((r) => Object.assign(r, {
-      display: r.symbol, name: C.names[r.symbol], fut_display: '24h venue', fut_last: r.on24_px, fut_time: r.on24_time })) : [];
-    const cv = K.curve(flat, C.treasuryBuckets);
-    const ief = cv.find((r) => r.symbol === 'IEF'), shy = cv.find((r) => r.symbol === 'SHY');
-    let intraday = null;
-    if (bars) {
-      const it = K.intraday(bars);
-      const reg = it.points.filter((p) => p.regular);
-      intraday = { title: 'INTRADAY · % FROM PRIOR CLOSE (' + s.intradayFeed.toUpperCase() + ')',
-        series: C.openSymbols.map((sym) => ({ symbol: sym, display: sym, color: C.lineColors[sym],
-          points: it.points.filter((p) => p.symbol === sym && p.pct != null).map((p) => [p.t, p.pct, p.close]) })),
-        shade: reg.length ? [Math.min(...reg.map((p) => p.t)), Math.max(...reg.map((p) => p.t)) + 9e5] : null };
-    }
-    return {
-      provider: 'alpaca', generated_at: new Date().toISOString(),
-      source: 'Alpaca market data', delay_note: ({ delayed_sip: 'Consolidated, 15-min delayed', iex: 'IEX real-time', sip: 'SIP real-time' })[s.feed] || s.feed,
-      clock: clock || null, quotes,
-      groups: { tape: C.tape, indices: g.indices, futures: [], sectors: g.sectors, megacaps: g.megacaps, fx: g.fx, commodities: g.commodities, yields: [] },
-      openings, intraday, errors,
-      curve: { kind: 'etf', rows: cv, slope: ief && shy ? Math.round((ief.dy_bp - shy.dy_bp) * 10) / 10 : null },
-    };
-  },
-};
 </script>
 <script>
 // Free data: market.json built every 5 min (30 min at weekends) by the GitHub Action from Yahoo Finance + U.S. Treasury.
@@ -655,7 +425,6 @@ window.MM_SNAPSHOT = {
 // Live data layer: streams prices into the page as they arrive, on top of the periodic snapshot.
 //   Coinbase Exchange WebSocket (crypto, no key, tick-by-tick)
 //   Finnhub WebSocket (US stocks/ETFs and FX trades; free API key in Settings)
-//   Alpaca WebSocket (US stocks/ETFs, IEX feed; free account keys in Settings)
 //   Yahoo Finance quotes polled through a small proxy: index futures, cash indices, VIX, DXY/FX,
 //   commodity futures, Treasury yields (and US stocks/ETFs when no streaming stock feed is set). The bundled local server provides it (/proxy/live); on the
 //   hosted site you can deploy worker/live-proxy.js (Cloudflare Workers, free) and paste its URL in Settings.
@@ -710,19 +479,6 @@ window.MM_LIVE = (() => {
     });
   }
 
-  // ---- Alpaca (stocks/ETFs, IEX) ----
-  function alpaca(keyId, secret, stocks, env) {
-    const syms = stocks.slice(0, 30);                     // free plan: 30 symbols, 1 connection
-    ws('stocks', env === 'sandbox' ? 'wss://stream.data.sandbox.alpaca.markets/v2/iex' : 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
-      (Array.isArray(msgs) ? msgs : [msgs]).forEach((m) => {
-        if (m.T === 'success' && m.msg === 'connected') s.send(JSON.stringify({ action: 'auth', key: keyId, secret }));
-        else if (m.T === 'success' && m.msg === 'authenticated') { s.send(JSON.stringify({ action: 'subscribe', trades: syms })); setStatus('stocks', 'live', 'Alpaca IEX (waiting for trades)'); }
-        else if (m.T === 'error') setStatus('stocks', 'error', 'Alpaca: ' + m.msg);
-        else if (m.T === 't') { tick(m.S, { last: +m.p, time: m.t, src: 'Alpaca IEX' }); setStatus('stocks', 'live', 'Alpaca IEX'); }
-      });
-    });
-  }
-
   // ---- Yahoo via proxy (futures, indices, VIX, FX, commodities, yields) ----
   function yahooPoll(base, symbols, sec) {
     const b = base.replace(/\/+$/, ''), url = /\/live$/.test(b) ? b : b + '/live';
@@ -757,10 +513,9 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
-    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks, s.env);
     if (o.proxyBase) {
       // without a streaming stock feed, the relay also polls the stocks/ETFs (Yahoo's US stock quotes are real time)
-      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey || (s.keyId && s.secret) ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
+      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
       if (ys.length) yahooPoll(o.proxyBase, [...new Set(ys)].slice(0, 120), Math.max(5, +s.livePollSec || 15));
     }
   }
@@ -993,7 +748,7 @@ window.MM_LIVE = (() => {
 <script>
 (() => {
   const C = window.MM_CONFIG, API = window.MM_API;
-  const PROVIDERS = { snapshot: window.MM_SNAPSHOT, alpaca: window.MM_ALPACA };
+  const PROVIDERS = { snapshot: window.MM_SNAPSHOT };
   const $ = (id) => document.getElementById(id);
   const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) Object.assign(e, props); e.append(...kids.filter((k) => k != null)); return e; };
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1086,10 +841,8 @@ window.MM_LIVE = (() => {
 
     // open / close
     $('oc-mode').textContent = live ? 'OPENING GAP' : 'INDICATED OPEN';
-    $('oc-sub').textContent = m.provider === 'alpaca' ? 'Index ETFs · 24h-venue & extended-hours trading as futures proxy' : 'Cash indices · front-month index futures';
-    $('oc-note').textContent = m.provider === 'alpaca'
-      ? 'Indicated open = latest trade after the 4pm close (after-hours, 24-hour venue or pre-market) vs that close.'
-      : 'Indicated open = last cash close × (futures now ÷ futures at that 4pm close). Once the market opens: actual open vs prior close.';
+    $('oc-sub').textContent = 'Cash indices · front-month index futures';
+    $('oc-note').textContent = 'Indicated open = last cash close × (futures now ÷ futures at that 4pm close). Once the market opens: actual open vs prior close.';
     const ops = m.openings || [], max = Math.max(0.25, ...ops.map((r) => Math.abs(r.gap_pct || 0)));
     const bar = (r) => { const g2 = el('i', { className: 'gapbar' }), v = r.gap_pct || 0;
       g2.style.width = Math.round((Math.abs(v) / max) * 60) + 'px'; g2.style.background = v >= 0 ? '#3fe36b' : '#ff4d4d';
@@ -1117,15 +870,15 @@ window.MM_LIVE = (() => {
       { node: (r) => fx.pct(op(r).gap_pct), cls: (r) => fx.dir(op(r).gap_pct) }]);
 
     // tables
-    $('idx-sub').textContent = m.provider === 'alpaca' ? 'ETF proxies' : 'Cash indices';
+    $('idx-sub').textContent = 'Cash indices';
     fill($('idx-rows'), qs(m, g.indices), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.open, COL.high, COL.low, COL.ext, COL.vol]);
     fill($('mega-rows'), qs(m, g.megacaps), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low, COL.ext, COL.vol]);
-    $('cmdty-sub').textContent = m.provider === 'alpaca' ? 'Futures-tracking ETFs' : 'Front-month futures';
+    $('cmdty-sub').textContent = 'Front-month futures';
     fill($('cmdty-rows'), qs(m, g.commodities), [COL.sym, COL.name, COL.last, COL.chg, COL.pct, COL.high, COL.low]);
 
     // FX
     const fxq = qs(m, g.fx), dxy = fxq[0];
-    $('fx-sub').textContent = m.provider === 'alpaca' ? 'Currency ETFs (UUP ≈ DXY)' : 'ICE Dollar Index & spot FX';
+    $('fx-sub').textContent = 'ICE Dollar Index & spot FX';
     $('dxy-label').textContent = dxy ? dxy.name + ' (' + dxy.display + ')' : 'Dollar Index';
     $('dxy-last').textContent = dxy ? fx.px(dxy.last, dxy) : '—';
     $('dxy-chg').textContent = dxy ? fx.pct(dxy.chg_pct) : '—'; $('dxy-chg').className = dxy ? fx.dir(dxy.chg_pct) : '';
@@ -1154,16 +907,6 @@ window.MM_LIVE = (() => {
 
   function renderCurve(m) {
     const cv = m.curve || {}, box = $('curve-chart'), head = $('curve-head');
-    if (cv.kind === 'etf') {
-      $('curve-sub').textContent = 'ETF-implied daily move, bp';
-      $('curve-kpis').replaceChildren(el('div', null, el('span', { textContent: '2s–10s proxy (7–10Y minus 1–3Y)' }), el('b', { className: fx.dir(cv.slope), textContent: cv.slope == null ? '—' : fx.bp(cv.slope) + ' bp' })));
-      $('curve-legend').replaceChildren();
-      head.replaceChildren(el('tr', null, ...['ETF', 'Maturity', 'Duration', 'Last', 'Price %', 'Implied Δyield (bp)'].map((h, i) => el('th', { className: i === 1 ? 'l' : '', textContent: h }))));
-      fill($('curve-rows'), (cv.rows || []).map((r) => Object.assign({ display: r.symbol }, r)), [COL.sym, { f: 'bucket', cls: 'l' }, { f: 'duration', fmt: (v) => v.toFixed(1) }, COL.last,
-        { f: 'chg_pct', fmt: fx.pct, cls: (r) => fx.dir(r.chg_pct) }, { f: 'dy_bp', fmt: fx.bp, cls: (r) => fx.dir(r.dy_bp) }]);
-      $('curve-note').textContent = 'Alpaca has no Treasury yields, so moves are inferred from Treasury ETF prices: Δyield ≈ −price % ÷ duration.';
-      return drawBars(box, cv.rows || []);
-    }
     const off = cv.official, liveQ = qs(m, cv.live);
     $('curve-sub').textContent = off ? 'Official curve ' + fx.date(off.date) : 'Live yields';
     const sp = cv.spread_2s10s;
@@ -1200,20 +943,6 @@ window.MM_LIVE = (() => {
     box.replaceChildren(svg, tip);
   }
 
-  function drawBars(box, data) {
-    if (!data.length) { box.textContent = '—'; return; }
-    const W = box.clientWidth || 400, H = 170, m = { t: 16, r: 10, b: 22, l: 36 };
-    const ext = Math.max(1, ...data.map((d) => Math.abs(d.dy_bp))) * 1.2, sc = nice(-ext, ext, 5);
-    const y = (v) => m.t + (sc.hi - v) / (sc.hi - sc.lo) * (H - m.t - m.b), bw = (W - m.l - m.r) / data.length, x = (i) => m.l + i * bw + bw * 0.175;
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Implied daily change in Treasury yield by maturity' });
-    sc.ticks.forEach((t) => { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? '#666' : '#222' })); svg.append(svgEl('text', { x: m.l - 4, y: y(t) + 3, 'text-anchor': 'end' }, t)); });
-    data.forEach((d, i) => {
-      svg.append(svgEl('rect', { x: x(i), width: bw * 0.65, y: y(Math.max(0, d.dy_bp)), height: Math.abs(y(d.dy_bp) - y(0)), fill: d.dy_bp >= 0 ? '#3fe36b' : '#ff4d4d' }));
-      svg.append(svgEl('text', { class: 'lbl', x: x(i) + bw * 0.325, y: d.dy_bp >= 0 ? y(d.dy_bp) - 3 : y(d.dy_bp) + 11, 'text-anchor': 'middle' }, fx.bp(d.dy_bp)));
-      svg.append(svgEl('text', { x: x(i) + bw * 0.325, y: H - 6, 'text-anchor': 'middle' }, d.bucket));
-    });
-    box.replaceChildren(svg);
-  }
 
   function renderFairValue(fv, m) {
     const live = !!(fv && fv.cash_open);
@@ -1433,7 +1162,7 @@ window.MM_LIVE = (() => {
   async function pullNow(auto) {
     const s = API.settings();
     if (!auto) await refresh();                        // newest published data + live crypto right away
-    if (pullTimer || s.provider === 'alpaca') return;  // a pull is already in progress / Alpaca is live already
+    if (pullTimer) return;  // a pull is already in progress
     if (API.proxyAvailable && API.proxyCanPull) {
       if (auto && dataAgeMin() < staleAfterMin()) return;
       pullMsg('Pulling fresh data on this computer…');
@@ -1634,15 +1363,15 @@ window.MM_LIVE = (() => {
     (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
     const lv = (k, name, offMsg) => { const x = live[k];
       rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
-    lv('stocks', 'Stock stream (Finnhub / Alpaca)', s.finnhubKey || (s.keyId && s.secret) ? 'not started' : 'no Finnhub or Alpaca key in Settings on this device');
-    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey || (s.keyId && s.secret) ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
+    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey ? 'not started' : 'no Finnhub key in Settings on this device');
+    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
     return rows;
   }
   function renderFeeds() {
     const rows = feedRows();
-    const stock = rows.filter((r) => /Yahoo|Alpaca IEX|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
+    const stock = rows.filter((r) => /Yahoo|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
     const worst = (rs) => (rs.some((r) => r.st === 'bad') ? 'bad' : rs.some((r) => r.st === 'warn') ? 'warn' : rs.length ? 'ok' : 'off');
     const others = rows.filter((r) => !stock.includes(r) && r.st !== 'off');
     $('feeds-dots').replaceChildren(dot(worst(stock)), dot(worst(others)));
@@ -1661,20 +1390,15 @@ window.MM_LIVE = (() => {
   setInterval(renderFeeds, 5000);
 
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec', 'mode'];
-  const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
-  form.elements.provider.addEventListener('change', syncForm);
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec'];
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
   function openSettings() {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
-    $('conn-note').textContent = API.proxyAvailable ? 'Local server detected' + (API.proxyHasKeys ? ': it holds API keys, so keys here are optional.' : '.') : '';
     form.elements.liveOn.checked = !s.liveOff;
-    syncForm();
     if (!dlg.open) dlg.showModal();
   }
   dlg.addEventListener('close', () => {
-    if (dlg.returnValue === 'clear') { const s = API.settings(); delete s.keyId; delete s.secret; API.save(s); return; }
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });

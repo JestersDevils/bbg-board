@@ -1,0 +1,22 @@
+// Settings (stored in this browser) and detection of the bundled local server.
+window.MM_API = (() => {
+  const KEY = 'mm.settings.v1';
+  const settings = () => {
+    const s = Object.assign({}, MM_CONFIG.defaults, JSON.parse(localStorage.getItem(KEY) || '{}'));
+    if (!s.refreshV2) { if (+s.refreshSec === 60) s.refreshSec = MM_CONFIG.defaults.refreshSec; s.refreshV2 = true; } // old 60 s default → 5 min
+    if (!s.refreshV3) { s.refreshMode = +s.refreshSec === 0 ? 'off' : +s.refreshSec === 300 || !s.refreshSec ? 'market' : 'fixed'; s.refreshV3 = true; }
+    if (s.keyId || s.secret || s.provider === 'alpaca') { delete s.keyId; delete s.secret; delete s.env; s.provider = 'snapshot'; localStorage.setItem(KEY, JSON.stringify(s)); } // Alpaca removed
+    return s;
+  };
+  const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
+  let proxyAvailable = null, proxyCanPull = false, proxyCanLive = false;
+  async function detectProxy() {
+    if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
+    try {
+      const r = await fetch('proxy/health', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
+    } catch (e) { /* not served by the bundled server */ }
+    proxyAvailable = false; return false;
+  }
+  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
+})();

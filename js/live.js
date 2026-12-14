@@ -1,7 +1,6 @@
 // Live data layer: streams prices into the page as they arrive, on top of the periodic snapshot.
 //   Coinbase Exchange WebSocket (crypto, no key, tick-by-tick)
 //   Finnhub WebSocket (US stocks/ETFs and FX trades; free API key in Settings)
-//   Alpaca WebSocket (US stocks/ETFs, IEX feed; free account keys in Settings)
 //   Yahoo Finance quotes polled through a small proxy: index futures, cash indices, VIX, DXY/FX,
 //   commodity futures, Treasury yields (and US stocks/ETFs when no streaming stock feed is set). The bundled local server provides it (/proxy/live); on the
 //   hosted site you can deploy worker/live-proxy.js (Cloudflare Workers, free) and paste its URL in Settings.
@@ -56,19 +55,6 @@ window.MM_LIVE = (() => {
     });
   }
 
-  // ---- Alpaca (stocks/ETFs, IEX) ----
-  function alpaca(keyId, secret, stocks, env) {
-    const syms = stocks.slice(0, 30);                     // free plan: 30 symbols, 1 connection
-    ws('stocks', env === 'sandbox' ? 'wss://stream.data.sandbox.alpaca.markets/v2/iex' : 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
-      (Array.isArray(msgs) ? msgs : [msgs]).forEach((m) => {
-        if (m.T === 'success' && m.msg === 'connected') s.send(JSON.stringify({ action: 'auth', key: keyId, secret }));
-        else if (m.T === 'success' && m.msg === 'authenticated') { s.send(JSON.stringify({ action: 'subscribe', trades: syms })); setStatus('stocks', 'live', 'Alpaca IEX (waiting for trades)'); }
-        else if (m.T === 'error') setStatus('stocks', 'error', 'Alpaca: ' + m.msg);
-        else if (m.T === 't') { tick(m.S, { last: +m.p, time: m.t, src: 'Alpaca IEX' }); setStatus('stocks', 'live', 'Alpaca IEX'); }
-      });
-    });
-  }
-
   // ---- Yahoo via proxy (futures, indices, VIX, FX, commodities, yields) ----
   function yahooPoll(base, symbols, sec) {
     const b = base.replace(/\/+$/, ''), url = /\/live$/.test(b) ? b : b + '/live';
@@ -103,10 +89,9 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
-    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks, s.env);
     if (o.proxyBase) {
       // without a streaming stock feed, the relay also polls the stocks/ETFs (Yahoo's US stock quotes are real time)
-      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey || (s.keyId && s.secret) ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
+      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
       if (ys.length) yahooPoll(o.proxyBase, [...new Set(ys)].slice(0, 120), Math.max(5, +s.livePollSec || 15));
     }
   }
