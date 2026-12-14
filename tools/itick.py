@@ -7,7 +7,8 @@ with up to 10 codes each (the lowest plan's per-call limit).
 """
 import json, os, urllib.error, urllib.parse, urllib.request
 
-BASE = 'https://api.itick.org'
+HOSTS = ['https://api.itick.org', 'https://api-free.itick.org']   # free-plan keys answer on api-free
+_HOST = {}
 
 def key():
     return (os.environ.get('ITICK_API_KEY') or '').strip()
@@ -23,7 +24,18 @@ BATCHES = [
 ]
 
 def _get(path, **params):
-    req = urllib.request.Request(f'{BASE}{path}?{urllib.parse.urlencode(params)}',
+    if 'h' not in _HOST:                      # first call: find the host that accepts this key
+        errs = []
+        for h in HOSTS:
+            try: d = _get1(h, path, **params); _HOST['h'] = h; print('itick host:', h); return d
+            except RuntimeError as e:
+                errs.append(f'{h.split("//")[1]}: {e}')
+                if 'HTTP 401' not in str(e) and 'HTTP 403' not in str(e): _HOST['h'] = h; raise
+        raise RuntimeError('key rejected by ' + '; '.join(errs))
+    return _get1(_HOST['h'], path, **params)
+
+def _get1(base, path, **params):
+    req = urllib.request.Request(f'{base}{path}?{urllib.parse.urlencode(params)}',
                                  headers={'accept': 'application/json', 'token': key(), 'User-Agent': 'bbg-board-build'})
     try:
         with urllib.request.urlopen(req, timeout=20) as r: j = json.load(r)
