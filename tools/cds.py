@@ -43,6 +43,10 @@ MEGACAPS = {'MSFT': ('Microsoft', ['microsoft']), 'ORCL': ('Oracle', ['oracle'])
             'PLTR': ('Palantir', ['palantir']), 'JNJ': ('Johnson & Johnson', ['johnson johnson', 'johnson  johnson']),
             'HD': ('Home Depot', ['home depot']), 'ABBV': ('AbbVie', ['abbvie']), 'BAC': ('Bank of America', ['bank of america'])}
 TOP_N = 10
+# Sovereign CDS window: the G10 countries, in this order (names as MacroFinance may write them, lower case)
+G10 = [('United States', {'united states', 'usa', 'us', 'united states of america'}), ('United Kingdom', {'united kingdom', 'uk', 'great britain'}),
+       ('Germany', {'germany'}), ('France', {'france'}), ('Italy', {'italy'}), ('Japan', {'japan'}), ('Canada', {'canada'}),
+       ('Belgium', {'belgium'}), ('Netherlands', {'netherlands', 'the netherlands'}), ('Sweden', {'sweden'}), ('Switzerland', {'switzerland'})]
 
 class PlanError(Exception): pass
 
@@ -161,6 +165,23 @@ def top_by_market_cap(n=TOP_N):
     top, _ = events.cached('megacap_rank', 24, rank, [], retry_hours=6)
     return top or ['NVDA', 'MSFT', 'AAPL', 'GOOGL', 'AMZN', 'META', 'AVGO', 'TSLA', 'TSM', 'BRK-B']
 
+def _catalogue_check(missing):
+    """Once a month, search MacroFinance's instrument catalogue (/api/smarkets, 1 call) for CDS on names missing from the
+    credit table, and log what it finds, so a name stored outside that table can be added by its ticker."""
+    path = os.path.join(CACHE, 'cds_catalogue.json')
+    try: old = json.load(open(path))
+    except Exception: old = {}
+    if not missing or time.time() - old.get('at', 0) < 30 * 86400 or calls_this_month() >= MONTHLY - 5: return
+    try:
+        rows = _rows(api('/api/smarkets', query='credit default swaps'))
+        names = [f"{_pick(r, 'name', 'security', 'description', 'title') or ''} [{_pick(r, 'ticker', 'code', 'symbid', 'secid') or ''}]" for r in rows]
+        hits = {t: [n for n in names if any(re.search(r'\b' + re.escape(a) + r'\b', _flat(n)) for a in MEGACAPS[t][1])] for t in missing}
+        print(f'cds catalogue: {len(names)} results for "credit default swaps"; matches for missing names:', {t: h[:3] for t, h in hits.items() if h} or 'none')
+        if rows: print('cds catalogue fields:', sorted(rows[0].keys())[:20])
+        os.makedirs(CACHE, exist_ok=True); json.dump({'at': time.time(), 'hits': hits}, open(path, 'w'))
+    except Exception as e:
+        print('cds catalogue search failed:', str(e)[:160]); json.dump({'at': time.time()}, open(path, 'w'))
+
 def _history(rows):
     """Daily history for the matched names, used for the trend sparkline: refreshed weekly per name and only while
     the monthly call budget has room for it (each name is one /api/security_history call)."""
@@ -211,13 +232,21 @@ def process(raw):
     want = WATCH + [t for t in top_by_market_cap() if t not in WATCH]
     mega = [found.get(t) or {'name': MEGACAPS[t][0] + ' (no CDS quoted by MacroFinance)', 'ticker': t, 'tenor': '—', 'value_bp': None,
                              'chg_bp': None, 'chg_1w_bp': None, 'chg_1m_bp': None, 'trend': [], 'as_of': None} for t in want]
+    _catalogue_check([t for t in want if t not in found])
     _history([r for r in mega if r.get('mf_ticker')])
     missing = [MEGACAPS[t][0] for t in want if t not in found]
     note = (f'Your names, then the {TOP_N} largest US-listed companies by market cap. MacroFinance credit table, refreshed daily; '
             f'trends from daily history, refreshed weekly ({calls_this_month()} of {MONTHLY} monthly calls used).')
     if missing: note += ' No CDS quoted for: ' + ', '.join(missing) + '.'
     print('cds matched mega-caps:', {t: (r['name'][:40], r['value_bp']) for t, r in found.items() if t in want}, '| missing:', missing)
-    return {'source': 'MacroFinance', 'sovereign': sorted(sov, key=lambda r: -(r['value_bp'] or 0))[:16], 'corporate': mega, 'note': note,
+    g10 = []
+    for country, names in G10:
+        r = next((r for r in sov if _base(r['name']) in names), None)
+        g10.append(dict(r, name=country, mf_ticker=r['ticker']) if r else {'name': country + ' (no CDS quoted by MacroFinance)', 'ticker': '', 'tenor': '—',
+                    'value_bp': None, 'chg_bp': None, 'chg_1w_bp': None, 'chg_1m_bp': None, 'trend': [], 'as_of': None})
+    _history([r for r in g10 if r.get('mf_ticker')])   # after the mega-caps, so they get the budget first
+    print('cds G10:', {r['name']: r['value_bp'] for r in g10})
+    return {'source': 'MacroFinance', 'sovereign': g10, 'corporate': mega, 'note': note,
             'credit_names': len(cds)}
 
 def _plan_path(): return os.path.join(CACHE, 'cds_plan_error.json')
