@@ -22,10 +22,12 @@ CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.cache')
 KEY = os.environ.get('MACROFINANCE_API_KEY', '').strip()
 MONTHLY = int(os.environ.get('MACROFINANCE_MONTHLY_LIMIT') or 45)
 
-COUNTRIES = ['United States', 'USA', 'U.S.', 'Germany', 'United Kingdom', 'UK', 'France', 'Italy', 'Spain', 'Portugal', 'Greece',
-             'Ireland', 'Netherlands', 'Belgium', 'Austria', 'Japan', 'China', 'Korea', 'India', 'Indonesia', 'Brazil', 'Mexico',
-             'Chile', 'Colombia', 'Peru', 'Argentina', 'Turkey', 'South Africa', 'Russia', 'Saudi', 'Israel', 'Poland', 'Hungary',
-             'Australia', 'Canada', 'Philippines', 'Malaysia', 'Thailand', 'Egypt', 'Qatar', 'Abu Dhabi', 'Panama']
+COUNTRIES = {'united states', 'usa', 'us', 'germany', 'united kingdom', 'uk', 'france', 'italy', 'spain', 'portugal', 'greece', 'ireland',
+             'netherlands', 'belgium', 'austria', 'finland', 'sweden', 'denmark', 'norway', 'switzerland', 'japan', 'china', 'korea',
+             'south korea', 'republic of korea', 'india', 'indonesia', 'philippines', 'malaysia', 'thailand', 'vietnam', 'singapore',
+             'hong kong', 'australia', 'new zealand', 'canada', 'brazil', 'mexico', 'chile', 'colombia', 'peru', 'argentina', 'panama',
+             'uruguay', 'turkey', 'turkiye', 'south africa', 'egypt', 'morocco', 'nigeria', 'russia', 'saudi arabia', 'qatar',
+             'abu dhabi', 'dubai', 'israel', 'poland', 'hungary', 'czech republic', 'romania', 'croatia', 'ukraine', 'kazakhstan'}
 MEGACAPS = {'AAPL': 'Apple', 'MSFT': 'Microsoft', 'NVDA': 'Nvidia', 'AMZN': 'Amazon', 'GOOGL': 'Alphabet', 'META': 'Meta',
             'AVGO': 'Broadcom', 'TSLA': 'Tesla', 'JPM': 'JPMorgan', 'BRK.B': 'Berkshire', 'ORCL': 'Oracle', 'WMT': 'Walmart'}
 
@@ -119,13 +121,18 @@ def _is_cds(r):
     s = f"{r['name']} {r['ticker']}".lower()
     return 'cds' in s or 'credit default' in s or r['ticker'].upper().startswith(('CDS', 'C.'))
 
+def _base(name):
+    n = re.sub(r'(?i)\b(sovereign|credit default swaps?|cds|5y|10y|senior|usd|eur)\b', ' ', name)
+    n = re.sub(r'\s+', ' ', n).strip(' ,.-').lower()
+    return re.sub(r'^(the|republic of|kingdom of|state of)\s+', '', n).strip()
+
 def _sovereign(r):
-    s = f" {r['name']} "
-    return 'sovereign' in s.lower() or any(re.search(r'\b' + re.escape(c) + r'\b', s) for c in COUNTRIES)
+    return _base(r['name']) in COUNTRIES
 
 def _megacap(r):
     s = f"{r['name']} {r['ticker']}"
-    return next((t for t, n in MEGACAPS.items() if n.lower() in s.lower() or re.search(r'\b' + re.escape(t) + r'\b', s)), None)
+    flat = re.sub(r"[-.'&]", '', s.lower())      # WAL-MART -> walmart, keeps word boundaries
+    return next((t for t, n in MEGACAPS.items() if re.search(r'\b' + re.escape(n.lower()) + r'\b', flat) or re.search(r'\b' + re.escape(t) + r'\b', s)), None)
 
 def fetch_macrofinance():
     as_of = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -138,6 +145,10 @@ def fetch_macrofinance():
         smp = {k: (v if k != 'trend' else (str(v)[:120] + f' [{type(v).__name__}]')) for k, v in rows[0].items() if k != 'url'}
         print('macrofinance credit sample:', json.dumps(smp, default=str)[:600], f'({len(rows)} rows)')
     else: print('macrofinance credit answer shape:', type(data).__name__, str(data)[:300])
+    return {'rows': rows, 'as_of': as_of}
+
+def process(raw):
+    rows, as_of = raw.get('rows') or [], raw.get('as_of')
     out = [_row(r, as_of) for r in rows]
     out = [r for r in out if r['value_bp'] is not None]
     cds = [r for r in out if _is_cds(r)] or out
@@ -145,9 +156,9 @@ def fetch_macrofinance():
     corp = [r for r in cds if r not in sov]
     mega = [dict(r, ticker=_megacap(r)) for r in corp if _megacap(r)]
     note = f'MacroFinance credit table, refreshed daily ({calls_this_month()} of {MONTHLY} monthly calls used).'
-    if corp and not mega: note += ' No mega-cap names in the table, so the largest corporate credit moves are shown.'
+    if len(mega) < 10: note += f" MacroFinance's credit table has {len(mega)} mega-cap name(s); the widest other corporate spreads fill the rest."
     return {'source': 'MacroFinance', 'sovereign': sorted(sov, key=lambda r: -(r['value_bp'] or 0))[:16],
-            'corporate': (mega or sorted(corp, key=lambda r: -abs(r['chg_bp'] or 0)))[:16], 'note': note}
+            'corporate': (mega + sorted([r for r in corp if not _megacap(r)], key=lambda r: -(r['value_bp'] or 0))[:max(0, 10 - len(mega))])[:16], 'note': note}
 
 def _plan_path(): return os.path.join(CACHE, 'cds_plan_error.json')
 
@@ -160,7 +171,8 @@ def build(errors):
     if blocked and time.time() - blocked['at'] < 7 * 86400:        # plan lacks the data: ask again weekly
         mark('cds', False, blocked['msg'][:200], blocked['at']); return None
     n = len(errors)
-    data, saved = events.cached('cds_macrofinance_v2', 24, fetch_macrofinance, errors, retry_hours=24)
+    raw, saved = events.cached('cds_macrofinance_raw', 24, fetch_macrofinance, errors, retry_hours=24)
+    data = process(raw) if raw else None
     if not data:
         mark('cds', False, ('; '.join(errors[n:]) or 'no MacroFinance credit data yet')[:200]); return None
     print('cds sovereign:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('sovereign', [])))
