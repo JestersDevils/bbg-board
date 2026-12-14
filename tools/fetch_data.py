@@ -264,6 +264,13 @@ def main(out):
     daily = download(syms, period='10d', interval='1d')
     intra = download(syms, period='5d', interval='5m', prepost=True)
     quotes = build_quotes(daily, intra)
+    import eodhd
+    if eodhd.key():
+        print('eodhd account:', eodhd.account())
+        try:
+            n, used, det = eodhd.fill(quotes, GROUPS, Q, num); print('eodhd:', det); mark('eodhd', n > 0, det)
+        except Exception as e: ERRORS.append(f'eodhd quotes: {e}'); mark('eodhd', False, str(e)[:160])
+    else: mark('eodhd', None, 'EODHD_API_KEY secret not set')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
     try: fairvalue = build_fairvalue(openings, quotes, clk)
@@ -308,9 +315,9 @@ def main(out):
             ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
-    ny = len(quotes)
+    ny = sum(1 for q in quotes.values() if q.get('src') != 'EODHD')
     mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
-    FEEDS = [('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
+    FEEDS = [('Prices', 'eodhd', 'EODHD real-time quotes'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
              ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
