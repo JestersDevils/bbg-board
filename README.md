@@ -134,7 +134,11 @@ can't read Yahoo directly (no CORS), which is why futures/indices need the relay
 - **MACROFINANCE_API_KEY** (macrofinance.ai, [API reference](https://macrofinance.ai/financial-data/api/)): fills the
   Sovereign CDS and Mega-cap CDS windows from `/api/securities_movers?asset_class=credit`, refreshed once a day.
   That table needs a MacroFinance trial or paid plan; on a free plan the FEEDS dialog shows the 403 and the build
-  asks again weekly. Calls are capped at `MACROFINANCE_MONTHLY_LIMIT` (default 45) a month.
+  asks again weekly. Calls are capped at `MACROFINANCE_MONTHLY_LIMIT` (default 45) a month; set a repository
+  **variable** of that name (Settings → Secrets and variables → Actions → Variables) if your plan allows more.
+  The Mega-cap CDS window lists `WATCH` in `tools/cds.py` (Microsoft, Oracle, Apple, Meta, Google, CoreWeave, Tesla,
+  SpaceX), then the 10 largest companies by market cap; names without a quoted CDS say so. Trend lines come from
+  each name's daily history, refreshed weekly while the monthly budget has room.
 
 ### Optional secret: FINNHUB_API_KEY
 Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News

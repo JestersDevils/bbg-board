@@ -28,8 +28,21 @@ COUNTRIES = {'united states', 'usa', 'us', 'germany', 'united kingdom', 'uk', 'f
              'hong kong', 'australia', 'new zealand', 'canada', 'brazil', 'mexico', 'chile', 'colombia', 'peru', 'argentina', 'panama',
              'uruguay', 'turkey', 'turkiye', 'south africa', 'egypt', 'morocco', 'nigeria', 'russia', 'saudi arabia', 'qatar',
              'abu dhabi', 'dubai', 'israel', 'poland', 'hungary', 'czech republic', 'romania', 'croatia', 'ukraine', 'kazakhstan'}
-MEGACAPS = {'AAPL': 'Apple', 'MSFT': 'Microsoft', 'NVDA': 'Nvidia', 'AMZN': 'Amazon', 'GOOGL': 'Alphabet', 'META': 'Meta',
-            'AVGO': 'Broadcom', 'TSLA': 'Tesla', 'JPM': 'JPMorgan', 'BRK.B': 'Berkshire', 'ORCL': 'Oracle', 'WMT': 'Walmart'}
+# Mega-cap CDS window: these names first (in this order), then the 10 largest US-listed companies by market cap.
+WATCH = ['MSFT', 'ORCL', 'AAPL', 'META', 'GOOGL', 'CRWV', 'TSLA', 'SPACEX']
+# ticker -> (display name, names MacroFinance may use; matched as whole words, ignoring - . ' &)
+MEGACAPS = {'MSFT': ('Microsoft', ['microsoft']), 'ORCL': ('Oracle', ['oracle']), 'AAPL': ('Apple', ['apple']),
+            'META': ('Meta Platforms', ['meta platforms', 'meta', 'facebook']), 'GOOGL': ('Alphabet (Google)', ['alphabet', 'google']),
+            'CRWV': ('CoreWeave', ['coreweave', 'core weave']), 'TSLA': ('Tesla', ['tesla']),
+            'SPACEX': ('SpaceX', ['spacex', 'space exploration technologies']),
+            'NVDA': ('Nvidia', ['nvidia']), 'AMZN': ('Amazon', ['amazoncom', 'amazon']), 'AVGO': ('Broadcom', ['broadcom']),
+            'TSM': ('Taiwan Semiconductor', ['taiwan semiconductor']), 'BRK-B': ('Berkshire Hathaway', ['berkshire hathaway', 'berkshire']),
+            'LLY': ('Eli Lilly', ['eli lilly', 'lilly']), 'JPM': ('JPMorgan Chase', ['jpmorgan', 'jp morgan']),
+            'WMT': ('Walmart', ['walmart']), 'V': ('Visa', ['visa']), 'MA': ('Mastercard', ['mastercard']),
+            'XOM': ('Exxon Mobil', ['exxon']), 'NFLX': ('Netflix', ['netflix']), 'COST': ('Costco', ['costco']),
+            'PLTR': ('Palantir', ['palantir']), 'JNJ': ('Johnson & Johnson', ['johnson johnson', 'johnson  johnson']),
+            'HD': ('Home Depot', ['home depot']), 'ABBV': ('AbbVie', ['abbvie']), 'BAC': ('Bank of America', ['bank of america'])}
+TOP_N = 10
 
 class PlanError(Exception): pass
 
@@ -129,14 +142,51 @@ def _base(name):
 def _sovereign(r):
     return _base(r['name']) in COUNTRIES
 
+def _flat(s): return re.sub(r'\s+', ' ', re.sub(r"[-.'&,]", '', s.lower()).replace('-', ' '))   # WAL-MART -> walmart
 def _megacap(r):
-    s = f"{r['name']} {r['ticker']}"
-    flat = re.sub(r"[-.'&]", '', s.lower())      # WAL-MART -> walmart, keeps word boundaries
-    return next((t for t, n in MEGACAPS.items() if re.search(r'\b' + re.escape(n.lower()) + r'\b', flat) or re.search(r'\b' + re.escape(t) + r'\b', s)), None)
+    flat = _flat(f"{r['name']} {r['ticker'].replace('-', ' ')}")
+    return next((t for t, (_, al) in MEGACAPS.items() if any(re.search(r'\b' + re.escape(a) + r'\b', flat) for a in al)), None)
+
+def top_by_market_cap(n=TOP_N):
+    """The n largest of the MEGACAPS candidates by market cap (Yahoo), cached for a day."""
+    import events, yfinance as yf
+    def rank():
+        caps = {}
+        for t in MEGACAPS:
+            if t in ('SPACEX', 'CRWV'): continue
+            try: caps[t] = float(yf.Ticker(t).fast_info['market_cap'] or 0)
+            except Exception: pass
+        if len(caps) < n: raise RuntimeError(f'market caps for only {len(caps)} names')
+        return sorted(caps, key=lambda t: -caps[t])[:n]
+    top, _ = events.cached('megacap_rank', 24, rank, [], retry_hours=6)
+    return top or ['NVDA', 'MSFT', 'AAPL', 'GOOGL', 'AMZN', 'META', 'AVGO', 'TSLA', 'TSM', 'BRK-B']
+
+def _history(rows):
+    """Daily history for the matched names, used for the trend sparkline: refreshed weekly per name and only while
+    the monthly call budget has room for it (each name is one /api/security_history call)."""
+    path = os.path.join(CACHE, 'cds_trends.json')
+    try: store = json.load(open(path))
+    except Exception: store = {}
+    for r in rows:
+        key = r.get('mf_ticker') or ''
+        if not key: continue
+        old = store.get(key) or {}
+        if time.time() - old.get('at', 0) > 7 * 86400 and calls_this_month() < MONTHLY - 5:   # keep 5 for the daily table
+            try:
+                pts = []
+                for h in _rows(api('/api/security_history', ticker=key, limit=90)):
+                    v = _pick(h, 'close', 'last', 'value', 'price', 'px_last', num=True)
+                    d = _pick(h, 'date', 'dt', 'time', 'as_of')
+                    if v is not None and d: pts.append([str(d)[:10], v])
+                store[key] = {'at': time.time(), 'pts': sorted(pts)[-90:]}
+            except Exception as e:
+                print(f'cds history {key}: {str(e)[:120]}'); store[key] = dict(old, at=time.time() - 6 * 86400)   # retry in a day
+        if (store.get(key) or {}).get('pts'): r['trend'] = store[key]['pts']
+    os.makedirs(CACHE, exist_ok=True); json.dump(store, open(path, 'w'))
 
 def fetch_macrofinance():
     as_of = dt.datetime.now(dt.timezone.utc).isoformat()
-    try: data = api('/api/securities_movers', asset_class='credit', limit=200)
+    try: data = api('/api/securities_movers', asset_class='credit', limit=5000)
     except PlanError as e:     # remember it so build() waits a week before asking again
         os.makedirs(CACHE, exist_ok=True); json.dump({'at': time.time(), 'msg': str(e)}, open(_plan_path(), 'w')); raise
     rows = _rows(data)
@@ -154,11 +204,21 @@ def process(raw):
     cds = [r for r in out if _is_cds(r)] or out
     sov = [r for r in cds if _sovereign(r)]
     corp = [r for r in cds if r not in sov]
-    mega = [dict(r, ticker=_megacap(r)) for r in corp if _megacap(r)]
-    note = f'MacroFinance credit table, refreshed daily ({calls_this_month()} of {MONTHLY} monthly calls used).'
-    if len(mega) < 10: note += f" MacroFinance's credit table has {len(mega)} mega-cap name(s); the widest other corporate spreads fill the rest."
-    return {'source': 'MacroFinance', 'sovereign': sorted(sov, key=lambda r: -(r['value_bp'] or 0))[:16],
-            'corporate': (mega + sorted([r for r in corp if not _megacap(r)], key=lambda r: -(r['value_bp'] or 0))[:max(0, 10 - len(mega))])[:16], 'note': note}
+    found = {}
+    for r in corp:
+        t = _megacap(r)
+        if t and t not in found: found[t] = dict(r, mf_ticker=r['ticker'], ticker=t)
+    want = WATCH + [t for t in top_by_market_cap() if t not in WATCH]
+    mega = [found.get(t) or {'name': MEGACAPS[t][0] + ' (no CDS quoted by MacroFinance)', 'ticker': t, 'tenor': '—', 'value_bp': None,
+                             'chg_bp': None, 'chg_1w_bp': None, 'chg_1m_bp': None, 'trend': [], 'as_of': None} for t in want]
+    _history([r for r in mega if r.get('mf_ticker')])
+    missing = [MEGACAPS[t][0] for t in want if t not in found]
+    note = (f'Your names, then the {TOP_N} largest US-listed companies by market cap. MacroFinance credit table, refreshed daily; '
+            f'trends from daily history, refreshed weekly ({calls_this_month()} of {MONTHLY} monthly calls used).')
+    if missing: note += ' No CDS quoted for: ' + ', '.join(missing) + '.'
+    print('cds matched mega-caps:', {t: (r['name'][:40], r['value_bp']) for t, r in found.items() if t in want}, '| missing:', missing)
+    return {'source': 'MacroFinance', 'sovereign': sorted(sov, key=lambda r: -(r['value_bp'] or 0))[:16], 'corporate': mega, 'note': note,
+            'credit_names': len(cds)}
 
 def _plan_path(): return os.path.join(CACHE, 'cds_plan_error.json')
 
@@ -171,10 +231,11 @@ def build(errors):
     if blocked and time.time() - blocked['at'] < 7 * 86400:        # plan lacks the data: ask again weekly
         mark('cds', False, blocked['msg'][:200], blocked['at']); return None
     n = len(errors)
-    raw, saved = events.cached('cds_macrofinance_raw', 24, fetch_macrofinance, errors, retry_hours=24)
+    raw, saved = events.cached('cds_macrofinance_all', 24, fetch_macrofinance, errors, retry_hours=24)
     data = process(raw) if raw else None
     if not data:
         mark('cds', False, ('; '.join(errors[n:]) or 'no MacroFinance credit data yet')[:200]); return None
+    print('cds credit names in table:', data.get('credit_names'))
     print('cds sovereign:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('sovereign', [])))
     print('cds corporate:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('corporate', [])))
     mark('cds', True, f"{len(data.get('sovereign', []))} sovereign, {len(data.get('corporate', []))} corporate; {calls_this_month()} of {MONTHLY} calls this month", saved)
