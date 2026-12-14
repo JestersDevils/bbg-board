@@ -140,6 +140,18 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-toast.show { opacity:1; transform:translate(-50%, 0); }
 .bb-toast.err { background:#ff4d4d; color:#fff; }
 .bb-stale { color:#000; background:#ff4d4d; padding:1px 6px; cursor:pointer; border:0; font:inherit; font-size:11px; }
+.bb-live { font-size:11px; white-space:nowrap; }
+.bb-live b { color:var(--bb-amber); font-weight:400; }
+.bb-live .lv { color:#666; }
+.bb-live .lv.live { color:var(--bb-up); }
+.bb-live .lv.connecting, .bb-live .lv.reconnecting { color:#e6c200; }
+.bb-live .lv.error { color:var(--bb-dn); }
+.bb-check { display:flex !important; flex-direction:row; align-items:center; gap:6px; }
+@keyframes flashUp { from { background:rgba(63,227,107,.45); } to { background:transparent; } }
+@keyframes flashDn { from { background:rgba(255,77,77,.45); } to { background:transparent; } }
+.bb td.flash-up { animation:flashUp 1.2s ease-out; }
+.bb td.flash-dn { animation:flashDn 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .bb td.flash-up, .bb td.flash-dn { animation:none; } }
 </style>
 </head>
 <body>
@@ -149,6 +161,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
     <span class="bb-status" id="status">—</span>
     <span class="bb-meta" id="meta">Times ET</span>
     <span class="bb-pull" id="pull-status" hidden></span>
+    <span class="bb-live" id="live-status" hidden></span>
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
       <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
@@ -306,6 +319,13 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
       <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
       <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
       <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="1800">30m</button></div>
+      <fieldset class="bb-new"><legend>Live streaming (prices update as they arrive)</legend>
+      <label class="bb-check"><input type="checkbox" name="liveOn"> Stream live prices</label>
+      <label>Finnhub API key (free, finnhub.io) — real-time US stocks, ETFs and FX<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="automatic on the local server · or https://….workers.dev"></label>
+      <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
+      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key) or, if you entered Alpaca keys above, Alpaca's free IEX feed. Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
+      </fieldset>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
       <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
       <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
@@ -375,13 +395,13 @@ window.MM_API = (() => {
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-  let proxyAvailable = null, proxyHasKeys = false, proxyCanPull = false;
+  let proxyAvailable = null, proxyHasKeys = false, proxyCanPull = false, proxyCanLive = false;
 
   async function detectProxy() {
     if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; proxyCanPull = !!j.pull; return proxyAvailable; }
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
@@ -443,7 +463,7 @@ window.MM_API = (() => {
     } while (token && pages < 5);
     return out;
   }
-  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; }, get proxyCanPull() { return proxyCanPull; } };
+  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
 })();
 </script>
 <script>
@@ -601,6 +621,117 @@ window.MM_SNAPSHOT = {
     throw new Error('Could not load the market-data snapshot (' + (lastErr || 'unknown') + '). It is published by the "Deploy to GitHub Pages" action.');
   },
 };
+</script>
+<script>
+// Live data layer: streams prices into the page as they arrive, on top of the periodic snapshot.
+//   Coinbase Exchange WebSocket (crypto, no key, tick-by-tick)
+//   Finnhub WebSocket (US stocks/ETFs and FX trades; free API key in Settings)
+//   Alpaca WebSocket (US stocks/ETFs, IEX feed; free account keys in Settings)
+//   Yahoo Finance quotes polled through a small proxy: index futures, cash indices, VIX, DXY/FX,
+//   commodity futures, Treasury yields. The bundled local server provides it (/proxy/live); on the
+//   hosted site you can deploy worker/live-proxy.js (Cloudflare Workers, free) and paste its URL in Settings.
+// Each source calls onTick(symbol, {last, time, high, low, volume, open}) with the snapshot's symbol names.
+window.MM_LIVE = (() => {
+  const st = { sources: {}, sockets: [], timers: [], onTick: null, onStatus: null, symbols: null };
+  const setStatus = (k, state, note) => { st.sources[k] = { state, note: note || '', at: Date.now() }; st.onStatus && st.onStatus(st.sources); };
+  const tick = (sym, d) => st.onTick && st.onTick(sym, d);
+
+  function ws(key, url, onOpen, onMsg) {
+    let sock, retry = 0, closed = false;
+    const connect = () => {
+      if (closed) return;
+      setStatus(key, 'connecting');
+      try { sock = new WebSocket(url); } catch (e) { setStatus(key, 'error', e.message); return; }
+      sock.onopen = () => { retry = 0; onOpen(sock); };
+      sock.onmessage = (ev) => { try { onMsg(JSON.parse(ev.data), sock); } catch (e) { /* ignore malformed frame */ } };
+      sock.onerror = () => setStatus(key, 'error', 'connection error');
+      sock.onclose = () => { if (closed) return; setStatus(key, 'reconnecting'); setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++)); };
+    };
+    connect();
+    const h = { close() { closed = true; try { sock && sock.close(); } catch (e) { /* already closed */ } } };
+    st.sockets.push(h); return h;
+  }
+
+  // ---- Coinbase (crypto) ----
+  const CB = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'LTC', 'LINK', 'AVAX', 'DOT', 'BCH', 'SHIB', 'XLM', 'HBAR', 'SUI', 'UNI'].map((c) => c + '-USD');
+  function coinbase() {
+    ws('crypto', 'wss://ws-feed.exchange.coinbase.com', (s) => s.send(JSON.stringify({ type: 'subscribe', product_ids: CB, channels: ['ticker'] })), (m) => {
+      if (m.type === 'subscriptions') setStatus('crypto', 'live', 'Coinbase');
+      if (m.type === 'error') setStatus('crypto', 'error', m.message);
+      if (m.type !== 'ticker' || !m.price) return;
+      setStatus('crypto', 'live', 'Coinbase');
+      tick(m.product_id, { last: +m.price, open: +m.open_24h, high: +m.high_24h, low: +m.low_24h, volume: +m.volume_24h, time: m.time || new Date().toISOString(), src: 'Coinbase' });
+    });
+  }
+
+  // ---- Finnhub (stocks/ETFs + FX) ----
+  const FH_FX = { 'EURUSD=X': 'OANDA:EUR_USD', 'GBPUSD=X': 'OANDA:GBP_USD', 'JPY=X': 'OANDA:USD_JPY', 'CAD=X': 'OANDA:USD_CAD', 'CHF=X': 'OANDA:USD_CHF', 'MXN=X': 'OANDA:USD_MXN', 'CNY=X': 'OANDA:USD_CNH' };
+  function finnhub(token, stocks) {
+    const map = {}; stocks.slice(0, 40).forEach((s) => { map[s] = s; }); Object.entries(FH_FX).forEach(([y, f]) => { map[f] = y; });
+    ws('stocks', 'wss://ws.finnhub.io?token=' + encodeURIComponent(token), (s) => {
+      Object.keys(map).forEach((sym) => s.send(JSON.stringify({ type: 'subscribe', symbol: sym })));
+      setStatus('stocks', 'live', 'Finnhub (waiting for trades)');
+    }, (m) => {
+      if (m.type === 'error') return setStatus('stocks', 'error', 'Finnhub: ' + (m.msg || 'error'));
+      if (m.type !== 'trade') return;
+      const last = {};
+      (m.data || []).forEach((t) => { if (!last[t.s] || t.t >= last[t.s].t) last[t.s] = t; });
+      Object.values(last).forEach((t) => { const y = map[t.s]; if (y) tick(y, { last: +t.p, time: new Date(t.t).toISOString(), src: 'Finnhub' }); });
+      setStatus('stocks', 'live', 'Finnhub');
+    });
+  }
+
+  // ---- Alpaca (stocks/ETFs, IEX) ----
+  function alpaca(keyId, secret, stocks) {
+    const syms = stocks.slice(0, 30);                     // free plan: 30 symbols, 1 connection
+    ws('stocks', 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
+      (Array.isArray(msgs) ? msgs : [msgs]).forEach((m) => {
+        if (m.T === 'success' && m.msg === 'connected') s.send(JSON.stringify({ action: 'auth', key: keyId, secret }));
+        else if (m.T === 'success' && m.msg === 'authenticated') { s.send(JSON.stringify({ action: 'subscribe', trades: syms })); setStatus('stocks', 'live', 'Alpaca IEX (waiting for trades)'); }
+        else if (m.T === 'error') setStatus('stocks', 'error', 'Alpaca: ' + m.msg);
+        else if (m.T === 't') { tick(m.S, { last: +m.p, time: m.t, src: 'Alpaca IEX' }); setStatus('stocks', 'live', 'Alpaca IEX'); }
+      });
+    });
+  }
+
+  // ---- Yahoo via proxy (futures, indices, VIX, FX, commodities, yields) ----
+  function yahooPoll(base, symbols, sec) {
+    const b = base.replace(/\/+$/, ''), url = /\/live$/.test(b) ? b : b + '/live';
+    let busy = false;
+    const run = async () => {
+      if (busy || document.hidden) return; busy = true;
+      try {
+        const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'symbols=' + encodeURIComponent(symbols.join(',')), { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json(), q = j.quotes || {};
+        let n = 0;
+        Object.entries(q).forEach(([sym, d]) => { if (d && d.last != null) { n++; tick(sym, Object.assign({ src: 'Yahoo' }, d)); } });
+        setStatus('markets', n ? 'live' : 'error', n ? `Yahoo via proxy · every ${sec}s` : 'proxy returned no quotes');
+      } catch (e) { setStatus('markets', 'error', 'live proxy: ' + e.message); }
+      busy = false;
+    };
+    setStatus('markets', 'connecting'); run();
+    st.timers.push(setInterval(run, sec * 1000));
+  }
+
+  function stop() { st.sockets.forEach((h) => h.close()); st.timers.forEach(clearInterval); st.sockets = []; st.timers = []; st.sources = {}; st.onStatus && st.onStatus(st.sources); }
+
+  // opts: { model, settings, proxyBase, onTick, onStatus }
+  function start(o) {
+    stop();
+    st.onTick = o.onTick; st.onStatus = o.onStatus;
+    const s = o.settings, g = (o.model && o.model.groups) || {}, q = (o.model && o.model.quotes) || {};
+    if (s.liveCrypto !== false) coinbase();
+    const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
+    if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
+    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks);
+    if (o.proxyBase) {
+      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].flatMap((k) => g[k] || []);
+      if (ys.length) yahooPoll(o.proxyBase, [...new Set(ys)], Math.max(5, +s.livePollSec || 15));
+    }
+  }
+  return { start, stop, get sources() { return st.sources; } };
+})();
 </script>
 <script>
 // Window manager: drag to reorder, close, widen/narrow, reopen, and add watchlist windows.
@@ -863,12 +994,23 @@ window.MM_SNAPSHOT = {
   const state = { model: null, error: null, loading: false };
   const qs = (m, list) => (list || []).map((s) => m.quotes[s]).filter(Boolean);
 
+  // Tables are redrawn on every update; cells whose value changed flash green (up) or red (down).
+  const prevCell = new Map();
+  const numOf = (t) => { const v = parseFloat(String(t).replace(/[^0-9.\-]/g, '')); return Number.isFinite(v) ? v : null; };
   function fill(tbody, rows, cols, msg) {
     if (!rows || !rows.length) { tbody.replaceChildren(el('tr', null, el('td', { className: 'msg', colSpan: cols.length, textContent: msg || (state.loading ? 'Loading…' : 'No data.') }))); return; }
-    tbody.replaceChildren(...rows.map((r) => el('tr', null, ...cols.map((c) => {
+    tbody.replaceChildren(...rows.map((r, ri) => el('tr', null, ...cols.map((c, ci) => {
       const td = el('td');
       if (c.node) td.append(c.node(r)); else td.textContent = c.fmt ? c.fmt(r[c.f], r) : (r[c.f] ?? '—');
       const k = typeof c.cls === 'function' ? c.cls(r) : c.cls; if (k) td.className = k;
+      if (tbody.id) {
+        const key = tbody.id + '|' + (r.symbol || r.id || r.fut_symbol || r.display || ri) + '|' + ci, txt = td.textContent, was = prevCell.get(key);
+        if (was !== undefined && was !== txt && txt !== '—' && was !== '—') {
+          const a = numOf(was), b = numOf(txt);
+          td.classList.add(a != null && b != null && b < a ? 'flash-dn' : 'flash-up');
+        }
+        prevCell.set(key, txt);
+      }
       return td;
     }))));
   }
@@ -882,7 +1024,7 @@ window.MM_SNAPSHOT = {
   };
 
   // ---------- render ----------
-  function render() {
+  function render(liveOnly) {
     const m = state.model, s = API.settings();
     const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|nasdaq_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
@@ -965,9 +1107,9 @@ window.MM_SNAPSHOT = {
       el('span', { className: 's', textContent: r.display + ' ' + fx.pct(r.chg_pct) }), el('span', { className: 'n', textContent: r.name })); d.style.background = mix(r.chg_pct); return d; }));
 
     renderCurve(m);
-    renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
+    if (!liveOnly) renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
     renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
-    renderEvents(m.calendar ? m : state.extras || {});
+    if (!liveOnly) renderEvents(m.calendar ? m : state.extras || {});
     renderCrypto(m);
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
@@ -1208,6 +1350,7 @@ window.MM_SNAPSHOT = {
       // never replace newer data with an older copy (e.g. a CDN edge that hasn't caught up yet)
       if (P !== PROVIDERS.snapshot || newer(state.model && state.model.provider === 'snapshot' ? state.model : null, mdl)) state.model = mdl;
       if (!extras || newer(state.extras, extras)) state.extras = extras || state.extras;
+      applyLiveTo(state.model); applyLiveTo(state.extras); if (state.model) deriveLive(state.model);
       state.error = null; state.updated = new Date();
     }
     catch (e) { state.error = e.message; if (e.needsKeys) openSettings(); }
@@ -1313,6 +1456,7 @@ window.MM_SNAPSHOT = {
       const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 15);
       const g = gl && gl.ok ? (await gl.json()).data : null;
       state.crypto = { rows, global: g, time: new Date().toISOString() }; state.cryptoErr = null;
+      Object.entries(state.live || {}).forEach(([k, d]) => { if (/-USD$/.test(k) && d.time && Date.parse(d.time) > Date.now() - 120000) onTick(k, d); });
     } catch (e) { state.cryptoErr = e.message; }
   }
   const big = (v) => (bad(v) ? '—' : v >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : '$' + (v / 1e6).toFixed(0) + 'M');
@@ -1328,7 +1472,7 @@ window.MM_SNAPSHOT = {
   function renderCrypto(m) {
     const cx = state.crypto;
     if (cx && cx.rows.length) {
-      $('cx-sub').textContent = 'Live · CoinGecko · ' + fx.clock(cx.time) + ' ET';
+      $('cx-sub').textContent = 'Live · ' + (cx.src === 'Coinbase' ? 'Coinbase stream + CoinGecko' : 'CoinGecko') + ' · ' + fx.clock(cx.time) + ' ET';
       const g = cx.global;
       $('cx-kpis').replaceChildren(...(g ? [
         el('div', null, el('span', { textContent: 'Total crypto market cap' }), el('b', null, big(g.total_market_cap.usd) + ' ', el('span', { className: fx.dir(g.market_cap_change_percentage_24h_usd), textContent: '(' + fx.pct(g.market_cap_change_percentage_24h_usd) + ' 24h)' }))),
@@ -1342,7 +1486,7 @@ window.MM_SNAPSHOT = {
         { f: 'price_change_percentage_7d_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_7d_in_currency) },
         { f: 'high_24h', fmt: cpx }, { f: 'low_24h', fmt: cpx }, { f: 'market_cap', fmt: big }, { f: 'total_volume', fmt: big },
         { node: (r) => spark(r.sparkline_in_7d && r.sparkline_in_7d.price), cls: 'l' }]);
-      $('cx-note').textContent = 'Live prices from the CoinGecko public API, loaded by your browser on every refresh (stablecoins and wrapped tokens left out). Crypto trades 24/7; changes are rolling 1h / 24h / 7d.' + (state.cryptoErr ? ' Last update failed: ' + state.cryptoErr : '');
+      $('cx-note').textContent = 'Prices stream tick-by-tick from Coinbase where listed; rankings, market caps, 7-day charts and other coins from the CoinGecko public API, loaded by your browser on every refresh (stablecoins and wrapped tokens left out). Crypto trades 24/7; changes are rolling 1h / 24h / 7d.' + (state.cryptoErr ? ' Last update failed: ' + state.cryptoErr : '');
       return;
     }
     const q = qs(m, (m.groups && m.groups.crypto) || ((state.extras || {}).groups || {}).crypto);
@@ -1354,8 +1498,72 @@ window.MM_SNAPSHOT = {
     $('cx-note').textContent = 'Live CoinGecko prices unavailable' + (state.cryptoErr ? ' (' + state.cryptoErr + ')' : '') + '; showing the snapshot (Yahoo Finance, change vs UTC day open).';
   }
 
+  // ---------- live stream: prices arrive between snapshots and are drawn as they come in ----------
+  state.live = {};
+  const liveNames = { crypto: 'Crypto', stocks: 'Stocks', markets: 'Futures·Idx·FX·Rates' };
+  function liveStatus(srcs) {
+    const box = $('live-status'), ks = Object.keys(srcs);
+    box.hidden = !ks.length;
+    box.replaceChildren(el('b', { textContent: 'LIVE ' }), ...ks.map((k) => el('span', { className: 'lv ' + srcs[k].state, title: srcs[k].note || srcs[k].state, textContent: '● ' + (liveNames[k] || k) + ' ' })));
+  }
+  function applyTick(q, d) {
+    if (!q || d.last == null || !Number.isFinite(+d.last)) return false;
+    if (q.time && d.time && Date.parse(d.time) < Date.parse(q.time)) return false;   // never go back in time
+    q.last = +d.last; if (d.time) q.time = d.time; q.live = d.src || true;
+    if (q.kind === 'crypto' && d.open) q.prev_close = d.open;                          // crypto: rolling 24h
+    else if (q.prev_close == null && d.prev_close != null) q.prev_close = d.prev_close;
+    const pc = q.prev_close;
+    if (pc) { q.chg = q.last - pc; q.chg_pct = (q.last / pc - 1) * 100; if (q.kind === 'yield') q.chg_bp = Math.round((q.last - pc) * 1000) / 10; }
+    if (q.kind === 'crypto' && d.high != null && d.low != null) { q.high = d.high; q.low = d.low; return true; }
+    if (d.high != null) q.high = Math.max(q.high ?? d.high, d.high); else if (q.high != null) q.high = Math.max(q.high, q.last);
+    if (d.low != null) q.low = Math.min(q.low ?? d.low, d.low); else if (q.low != null) q.low = Math.min(q.low, q.last);
+    return true;
+  }
+  function deriveLive(m) {                       // recompute indicated opens and fair value from live futures
+    const Q = m.quotes || {}, r2 = (v) => Math.round(v * 100) / 100;
+    (m.openings || []).forEach((o) => {
+      const f = Q[o.fut_symbol], ix = Q[o.symbol];
+      if (f && f.live) { o.fut_last = f.last; o.fut_time = f.time; }
+      if (o.mode === 'closed' && f && f.live && o.fut_ref && o.ref_close) { o.indicated = r2(o.ref_close * f.last / o.fut_ref); o.as_of = f.time; }
+      if (o.mode === 'live' && ix && ix.live) o.close = ix.last;
+      if (o.close != null && o.prev_close) o.day_chg_pct = r2((o.close / o.prev_close - 1) * 100);
+      if (o.indicated != null && o.ref_close) { o.gap = r2(o.indicated - o.ref_close); o.gap_pct = r2((o.indicated / o.ref_close - 1) * 100); }
+    });
+    const fv = m.fairvalue;
+    (fv && fv.rows || []).forEach((r) => {
+      const f = Q[r.fut_symbol], ix = Q[r.symbol];
+      if (f && f.live) Object.assign(r, { fut_last: f.last, fut_chg: f.chg, fut_chg_pct: f.chg_pct, fut_time: f.time });
+      if (fv.cash_open && ix && ix.live) r.cash = ix.last;
+      r.premium = r2(r.fut_last - r.cash); r.prem_vs_fv = r2(r.premium - r.fair_value);
+      if (!fv.cash_open && r.cash) { const carry = r.fair_value / r.cash, o = r.fut_last / (1 + carry); r.fv_open = r2(o); r.fv_gap = r2(o - r.cash); r.fv_gap_pct = r2((o / r.cash - 1) * 100); }
+    });
+  }
+  let liveT = null;
+  const liveRender = () => { if (!liveT) liveT = setTimeout(() => { liveT = null; if (state.model) { deriveLive(state.model); render(true); } }, 700); };
+  function onTick(sym, d) {
+    state.live[sym] = d;
+    let hit = false;
+    [state.model, state.extras].forEach((m) => { if (m && m.quotes && applyTick(m.quotes[sym], d)) hit = true; });
+    const base = sym.replace(/-USD$/, '').toLowerCase();
+    ((state.crypto || {}).rows || []).forEach((c) => {
+      if (String(c.symbol).toLowerCase() !== base) return;
+      c.current_price = d.last; hit = true;
+      if (d.open) c.price_change_percentage_24h_in_currency = (d.last / d.open - 1) * 100;
+      if (d.high) c.high_24h = d.high; if (d.low) c.low_24h = d.low;
+      state.crypto.time = d.time || new Date().toISOString(); state.crypto.src = 'Coinbase';
+    });
+    if (hit) liveRender();
+  }
+  function applyLiveTo(m) { if (m && m.quotes) Object.entries(state.live).forEach(([sym, d]) => applyTick(m.quotes[sym], d)); }
+  function startLive() {
+    const s = API.settings();
+    if (s.liveOff) { MM_LIVE.stop(); return; }
+    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : '';
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, onTick, onStatus: liveStatus });
+  }
+
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'mode'];
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec', 'mode'];
   const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
   form.elements.provider.addEventListener('change', syncForm);
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
@@ -1363,6 +1571,7 @@ window.MM_SNAPSHOT = {
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
     $('conn-note').textContent = API.proxyAvailable ? 'Local server detected' + (API.proxyHasKeys ? ': it holds API keys, so keys here are optional.' : '.') : '';
+    form.elements.liveOn.checked = !s.liveOff;
     syncForm();
     if (!dlg.open) dlg.showModal();
   }
@@ -1372,7 +1581,8 @@ window.MM_SNAPSHOT = {
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });
     s.refreshSec = Math.max(15, +form.elements.refreshSec.value || 300);
-    API.save(s); schedule(); state.model = null; render(); refresh();
+    s.liveOff = !form.elements.liveOn.checked;
+    API.save(s); schedule(); state.model = null; render(); refresh().then(startLive);
   });
   $('btn-settings').addEventListener('click', openSettings);
   $('btn-refresh').addEventListener('click', () => pullNow(false));
@@ -1382,7 +1592,7 @@ window.MM_SNAPSHOT = {
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
-  API.detectProxy().then(async () => { schedule(); await refresh(); pullNow(true); });
+  API.detectProxy().then(async () => { schedule(); await refresh(); startLive(); pullNow(true); });
 })();
 </script>
 </body>

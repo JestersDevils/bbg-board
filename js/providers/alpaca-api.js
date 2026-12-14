@@ -8,13 +8,13 @@ window.MM_API = (() => {
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-  let proxyAvailable = null, proxyHasKeys = false, proxyCanPull = false;
+  let proxyAvailable = null, proxyHasKeys = false, proxyCanPull = false, proxyCanLive = false;
 
   async function detectProxy() {
     if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; proxyCanPull = !!j.pull; return proxyAvailable; }
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyHasKeys = !!j.serverKeys; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
@@ -76,5 +76,5 @@ window.MM_API = (() => {
     } while (token && pages < 5);
     return out;
   }
-  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; }, get proxyCanPull() { return proxyCanPull; } };
+  return { settings, save, detectProxy, useProxy, hasCredentials, snapshots, clock, bars, get proxyAvailable() { return proxyAvailable; }, get proxyHasKeys() { return proxyHasKeys; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
 })();

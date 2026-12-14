@@ -129,3 +129,15 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-toast.show { opacity:1; transform:translate(-50%, 0); }
 .bb-toast.err { background:#ff4d4d; color:#fff; }
 .bb-stale { color:#000; background:#ff4d4d; padding:1px 6px; cursor:pointer; border:0; font:inherit; font-size:11px; }
+.bb-live { font-size:11px; white-space:nowrap; }
+.bb-live b { color:var(--bb-amber); font-weight:400; }
+.bb-live .lv { color:#666; }
+.bb-live .lv.live { color:var(--bb-up); }
+.bb-live .lv.connecting, .bb-live .lv.reconnecting { color:#e6c200; }
+.bb-live .lv.error { color:var(--bb-dn); }
+.bb-check { display:flex !important; flex-direction:row; align-items:center; gap:6px; }
+@keyframes flashUp { from { background:rgba(63,227,107,.45); } to { background:transparent; } }
+@keyframes flashDn { from { background:rgba(255,77,77,.45); } to { background:transparent; } }
+.bb td.flash-up { animation:flashUp 1.2s ease-out; }
+.bb td.flash-dn { animation:flashDn 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .bb td.flash-up, .bb td.flash-dn { animation:none; } }

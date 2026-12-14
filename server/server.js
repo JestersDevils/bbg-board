@@ -42,12 +42,45 @@ function pull(req, res) {
     });
 }
 
+// GET /proxy/live?symbols=A,B: latest quotes from Yahoo Finance's chart API (polled by the app).
+const liveCache = new Map();
+function yahooQuote(sym) {
+  const hit = liveCache.get(sym);
+  if (hit && Date.now() - hit.at < 5000) return Promise.resolve(hit.q);
+  return new Promise((resolve, reject) => {
+    const r = https.get({ host: 'query1.finance.yahoo.com', path: '/v8/finance/chart/' + encodeURIComponent(sym) + '?interval=1m&range=1d&includePrePost=true',
+      headers: { 'User-Agent': 'Mozilla/5.0 (markets-monitor)', Accept: 'application/json' }, timeout: 10000 }, (res) => {
+      let b = ''; res.on('data', (c) => { b += c; });
+      res.on('end', () => {
+        try {
+          const x = JSON.parse(b).chart.result[0], m = x.meta || {}, ts = x.timestamp || [], cl = ((x.indicators || {}).quote || [{}])[0].close || [];
+          let last = m.regularMarketPrice, t = m.regularMarketTime;
+          for (let k = cl.length - 1; k >= 0; k--) if (cl[k] != null) { if (t == null || ts[k] > t) { last = cl[k]; t = ts[k]; } break; }
+          const q = { last, time: t ? new Date(t * 1000).toISOString() : null, high: m.regularMarketDayHigh, low: m.regularMarketDayLow, prev_close: m.chartPreviousClose || m.previousClose };
+          liveCache.set(sym, { at: Date.now(), q }); resolve(q);
+        } catch (e) { reject(new Error(res.statusCode === 200 ? 'no data' : 'HTTP ' + res.statusCode)); }
+      });
+    });
+    r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', reject);
+  });
+}
+async function live(u, res) {
+  const syms = [...new Set((u.searchParams.get('symbols') || '').split(',').map((x) => x.trim()).filter((x) => /^[\w^=.\-]{1,20}$/.test(x)))].slice(0, 80);
+  const quotes = {}, errors = {};
+  for (let i = 0; i < syms.length; i += 8) {
+    await Promise.all(syms.slice(i, i + 8).map((s) => yahooQuote(s).then((q) => { quotes[s] = q; }, (e) => { errors[s] = e.message; })));
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify({ quotes, errors, source: 'Yahoo Finance chart API' }));
+}
+
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const p = u.pathname;
   if (req.method === 'POST' && p.endsWith('/proxy/pull')) return pull(req, res);
   if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
-  if (p.endsWith('/proxy/health')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ ok: true, serverKeys: !!(KEY && SECRET), pull: true })); }
+  if (p.endsWith('/proxy/health')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ ok: true, serverKeys: !!(KEY && SECRET), pull: true, live: true })); }
+  if (p.endsWith('/proxy/live')) return live(u, res);
   let m = p.match(/\/proxy\/data(\/v\d.*)$/);
   if (m) return proxy(req, res, 'data.alpaca.markets', m[1] + u.search);
   m = p.match(/\/proxy\/trade(\/v\d.*)$/);

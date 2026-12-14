@@ -35,12 +35,23 @@
   const state = { model: null, error: null, loading: false };
   const qs = (m, list) => (list || []).map((s) => m.quotes[s]).filter(Boolean);
 
+  // Tables are redrawn on every update; cells whose value changed flash green (up) or red (down).
+  const prevCell = new Map();
+  const numOf = (t) => { const v = parseFloat(String(t).replace(/[^0-9.\-]/g, '')); return Number.isFinite(v) ? v : null; };
   function fill(tbody, rows, cols, msg) {
     if (!rows || !rows.length) { tbody.replaceChildren(el('tr', null, el('td', { className: 'msg', colSpan: cols.length, textContent: msg || (state.loading ? 'Loading…' : 'No data.') }))); return; }
-    tbody.replaceChildren(...rows.map((r) => el('tr', null, ...cols.map((c) => {
+    tbody.replaceChildren(...rows.map((r, ri) => el('tr', null, ...cols.map((c, ci) => {
       const td = el('td');
       if (c.node) td.append(c.node(r)); else td.textContent = c.fmt ? c.fmt(r[c.f], r) : (r[c.f] ?? '—');
       const k = typeof c.cls === 'function' ? c.cls(r) : c.cls; if (k) td.className = k;
+      if (tbody.id) {
+        const key = tbody.id + '|' + (r.symbol || r.id || r.fut_symbol || r.display || ri) + '|' + ci, txt = td.textContent, was = prevCell.get(key);
+        if (was !== undefined && was !== txt && txt !== '—' && was !== '—') {
+          const a = numOf(was), b = numOf(txt);
+          td.classList.add(a != null && b != null && b < a ? 'flash-dn' : 'flash-up');
+        }
+        prevCell.set(key, txt);
+      }
       return td;
     }))));
   }
@@ -54,7 +65,7 @@
   };
 
   // ---------- render ----------
-  function render() {
+  function render(liveOnly) {
     const m = state.model, s = API.settings();
     const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|nasdaq_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
@@ -137,9 +148,9 @@
       el('span', { className: 's', textContent: r.display + ' ' + fx.pct(r.chg_pct) }), el('span', { className: 'n', textContent: r.name })); d.style.background = mix(r.chg_pct); return d; }));
 
     renderCurve(m);
-    renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
+    if (!liveOnly) renderFedwatch(m.fedwatch !== undefined ? m.fedwatch : (state.extras || {}).fedwatch);
     renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
-    renderEvents(m.calendar ? m : state.extras || {});
+    if (!liveOnly) renderEvents(m.calendar ? m : state.extras || {});
     renderCrypto(m);
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
@@ -380,6 +391,7 @@
       // never replace newer data with an older copy (e.g. a CDN edge that hasn't caught up yet)
       if (P !== PROVIDERS.snapshot || newer(state.model && state.model.provider === 'snapshot' ? state.model : null, mdl)) state.model = mdl;
       if (!extras || newer(state.extras, extras)) state.extras = extras || state.extras;
+      applyLiveTo(state.model); applyLiveTo(state.extras); if (state.model) deriveLive(state.model);
       state.error = null; state.updated = new Date();
     }
     catch (e) { state.error = e.message; if (e.needsKeys) openSettings(); }
@@ -485,6 +497,7 @@
       const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 15);
       const g = gl && gl.ok ? (await gl.json()).data : null;
       state.crypto = { rows, global: g, time: new Date().toISOString() }; state.cryptoErr = null;
+      Object.entries(state.live || {}).forEach(([k, d]) => { if (/-USD$/.test(k) && d.time && Date.parse(d.time) > Date.now() - 120000) onTick(k, d); });
     } catch (e) { state.cryptoErr = e.message; }
   }
   const big = (v) => (bad(v) ? '—' : v >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : '$' + (v / 1e6).toFixed(0) + 'M');
@@ -500,7 +513,7 @@
   function renderCrypto(m) {
     const cx = state.crypto;
     if (cx && cx.rows.length) {
-      $('cx-sub').textContent = 'Live · CoinGecko · ' + fx.clock(cx.time) + ' ET';
+      $('cx-sub').textContent = 'Live · ' + (cx.src === 'Coinbase' ? 'Coinbase stream + CoinGecko' : 'CoinGecko') + ' · ' + fx.clock(cx.time) + ' ET';
       const g = cx.global;
       $('cx-kpis').replaceChildren(...(g ? [
         el('div', null, el('span', { textContent: 'Total crypto market cap' }), el('b', null, big(g.total_market_cap.usd) + ' ', el('span', { className: fx.dir(g.market_cap_change_percentage_24h_usd), textContent: '(' + fx.pct(g.market_cap_change_percentage_24h_usd) + ' 24h)' }))),
@@ -514,7 +527,7 @@
         { f: 'price_change_percentage_7d_in_currency', fmt: fx.pct, cls: (r) => fx.dir(r.price_change_percentage_7d_in_currency) },
         { f: 'high_24h', fmt: cpx }, { f: 'low_24h', fmt: cpx }, { f: 'market_cap', fmt: big }, { f: 'total_volume', fmt: big },
         { node: (r) => spark(r.sparkline_in_7d && r.sparkline_in_7d.price), cls: 'l' }]);
-      $('cx-note').textContent = 'Live prices from the CoinGecko public API, loaded by your browser on every refresh (stablecoins and wrapped tokens left out). Crypto trades 24/7; changes are rolling 1h / 24h / 7d.' + (state.cryptoErr ? ' Last update failed: ' + state.cryptoErr : '');
+      $('cx-note').textContent = 'Prices stream tick-by-tick from Coinbase where listed; rankings, market caps, 7-day charts and other coins from the CoinGecko public API, loaded by your browser on every refresh (stablecoins and wrapped tokens left out). Crypto trades 24/7; changes are rolling 1h / 24h / 7d.' + (state.cryptoErr ? ' Last update failed: ' + state.cryptoErr : '');
       return;
     }
     const q = qs(m, (m.groups && m.groups.crypto) || ((state.extras || {}).groups || {}).crypto);
@@ -526,8 +539,72 @@
     $('cx-note').textContent = 'Live CoinGecko prices unavailable' + (state.cryptoErr ? ' (' + state.cryptoErr + ')' : '') + '; showing the snapshot (Yahoo Finance, change vs UTC day open).';
   }
 
+  // ---------- live stream: prices arrive between snapshots and are drawn as they come in ----------
+  state.live = {};
+  const liveNames = { crypto: 'Crypto', stocks: 'Stocks', markets: 'Futures·Idx·FX·Rates' };
+  function liveStatus(srcs) {
+    const box = $('live-status'), ks = Object.keys(srcs);
+    box.hidden = !ks.length;
+    box.replaceChildren(el('b', { textContent: 'LIVE ' }), ...ks.map((k) => el('span', { className: 'lv ' + srcs[k].state, title: srcs[k].note || srcs[k].state, textContent: '● ' + (liveNames[k] || k) + ' ' })));
+  }
+  function applyTick(q, d) {
+    if (!q || d.last == null || !Number.isFinite(+d.last)) return false;
+    if (q.time && d.time && Date.parse(d.time) < Date.parse(q.time)) return false;   // never go back in time
+    q.last = +d.last; if (d.time) q.time = d.time; q.live = d.src || true;
+    if (q.kind === 'crypto' && d.open) q.prev_close = d.open;                          // crypto: rolling 24h
+    else if (q.prev_close == null && d.prev_close != null) q.prev_close = d.prev_close;
+    const pc = q.prev_close;
+    if (pc) { q.chg = q.last - pc; q.chg_pct = (q.last / pc - 1) * 100; if (q.kind === 'yield') q.chg_bp = Math.round((q.last - pc) * 1000) / 10; }
+    if (q.kind === 'crypto' && d.high != null && d.low != null) { q.high = d.high; q.low = d.low; return true; }
+    if (d.high != null) q.high = Math.max(q.high ?? d.high, d.high); else if (q.high != null) q.high = Math.max(q.high, q.last);
+    if (d.low != null) q.low = Math.min(q.low ?? d.low, d.low); else if (q.low != null) q.low = Math.min(q.low, q.last);
+    return true;
+  }
+  function deriveLive(m) {                       // recompute indicated opens and fair value from live futures
+    const Q = m.quotes || {}, r2 = (v) => Math.round(v * 100) / 100;
+    (m.openings || []).forEach((o) => {
+      const f = Q[o.fut_symbol], ix = Q[o.symbol];
+      if (f && f.live) { o.fut_last = f.last; o.fut_time = f.time; }
+      if (o.mode === 'closed' && f && f.live && o.fut_ref && o.ref_close) { o.indicated = r2(o.ref_close * f.last / o.fut_ref); o.as_of = f.time; }
+      if (o.mode === 'live' && ix && ix.live) o.close = ix.last;
+      if (o.close != null && o.prev_close) o.day_chg_pct = r2((o.close / o.prev_close - 1) * 100);
+      if (o.indicated != null && o.ref_close) { o.gap = r2(o.indicated - o.ref_close); o.gap_pct = r2((o.indicated / o.ref_close - 1) * 100); }
+    });
+    const fv = m.fairvalue;
+    (fv && fv.rows || []).forEach((r) => {
+      const f = Q[r.fut_symbol], ix = Q[r.symbol];
+      if (f && f.live) Object.assign(r, { fut_last: f.last, fut_chg: f.chg, fut_chg_pct: f.chg_pct, fut_time: f.time });
+      if (fv.cash_open && ix && ix.live) r.cash = ix.last;
+      r.premium = r2(r.fut_last - r.cash); r.prem_vs_fv = r2(r.premium - r.fair_value);
+      if (!fv.cash_open && r.cash) { const carry = r.fair_value / r.cash, o = r.fut_last / (1 + carry); r.fv_open = r2(o); r.fv_gap = r2(o - r.cash); r.fv_gap_pct = r2((o / r.cash - 1) * 100); }
+    });
+  }
+  let liveT = null;
+  const liveRender = () => { if (!liveT) liveT = setTimeout(() => { liveT = null; if (state.model) { deriveLive(state.model); render(true); } }, 700); };
+  function onTick(sym, d) {
+    state.live[sym] = d;
+    let hit = false;
+    [state.model, state.extras].forEach((m) => { if (m && m.quotes && applyTick(m.quotes[sym], d)) hit = true; });
+    const base = sym.replace(/-USD$/, '').toLowerCase();
+    ((state.crypto || {}).rows || []).forEach((c) => {
+      if (String(c.symbol).toLowerCase() !== base) return;
+      c.current_price = d.last; hit = true;
+      if (d.open) c.price_change_percentage_24h_in_currency = (d.last / d.open - 1) * 100;
+      if (d.high) c.high_24h = d.high; if (d.low) c.low_24h = d.low;
+      state.crypto.time = d.time || new Date().toISOString(); state.crypto.src = 'Coinbase';
+    });
+    if (hit) liveRender();
+  }
+  function applyLiveTo(m) { if (m && m.quotes) Object.entries(state.live).forEach(([sym, d]) => applyTick(m.quotes[sym], d)); }
+  function startLive() {
+    const s = API.settings();
+    if (s.liveOff) { MM_LIVE.stop(); return; }
+    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : '';
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, onTick, onStatus: liveStatus });
+  }
+
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'mode'];
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec', 'mode'];
   const syncForm = () => $('form-body').classList.toggle('hide-alpaca', form.elements.provider.value !== 'alpaca');
   form.elements.provider.addEventListener('change', syncForm);
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
@@ -535,6 +612,7 @@
     const s = API.settings();
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
     $('conn-note').textContent = API.proxyAvailable ? 'Local server detected' + (API.proxyHasKeys ? ': it holds API keys, so keys here are optional.' : '.') : '';
+    form.elements.liveOn.checked = !s.liveOff;
     syncForm();
     if (!dlg.open) dlg.showModal();
   }
@@ -544,7 +622,8 @@
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });
     s.refreshSec = Math.max(15, +form.elements.refreshSec.value || 300);
-    API.save(s); schedule(); state.model = null; render(); refresh();
+    s.liveOff = !form.elements.liveOn.checked;
+    API.save(s); schedule(); state.model = null; render(); refresh().then(startLive);
   });
   $('btn-settings').addEventListener('click', openSettings);
   $('btn-refresh').addEventListener('click', () => pullNow(false));
@@ -554,5 +633,5 @@
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
-  API.detectProxy().then(async () => { schedule(); await refresh(); pullNow(true); });
+  API.detectProxy().then(async () => { schedule(); await refresh(); startLive(); pullNow(true); });
 })();

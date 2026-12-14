@@ -5,7 +5,7 @@ Optional env: ALPACA_KEY_ID, ALPACA_SECRET_KEY, ALPACA_ENV=paper|live, ALPHAVANT
 POST /proxy/pull rebuilds data/market.json right now with tools/fetch_data.py
 (needs: pip install -r tools/requirements.txt).
 """
-import http.server, json, os, re, socket, subprocess, sys, threading, urllib.request, urllib.error
+import http.server, json, os, re, socket, subprocess, sys, threading, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -13,6 +13,37 @@ PORT = int(sys.argv[sys.argv.index('--port') + 1]) if '--port' in sys.argv else 
 HOST = '0.0.0.0' if '--lan' in sys.argv else '127.0.0.1'
 KEY, SECRET = os.environ.get('ALPACA_KEY_ID'), os.environ.get('ALPACA_SECRET_KEY')
 PULL_LOCK = threading.Lock()
+
+# ---- live quotes: Yahoo Finance chart API, polled by the app through GET /proxy/live?symbols=A,B ----
+from concurrent.futures import ThreadPoolExecutor
+import time as _time
+_LIVE, _POOL = {}, ThreadPoolExecutor(8)
+def yahoo_quote(sym):
+    hit = _LIVE.get(sym)
+    if hit and _time.time() - hit[0] < 5: return hit[1]
+    url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + urllib.parse.quote(sym) + '?interval=1m&range=1d&includePrePost=true'
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (markets-monitor)', 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=10) as r: j = json.load(r)
+    res = (j.get('chart') or {}).get('result') or []
+    if not res: raise ValueError('no data')
+    m = res[0].get('meta') or {}
+    last, t = m.get('regularMarketPrice'), m.get('regularMarketTime')
+    ts, cl = res[0].get('timestamp') or [], (((res[0].get('indicators') or {}).get('quote') or [{}])[0].get('close') or [])
+    for k in range(len(cl) - 1, -1, -1):                  # newest 1-minute bar (includes extended hours)
+        if cl[k] is not None:
+            if t is None or ts[k] > t: last, t = cl[k], ts[k]
+            break
+    q = {'last': last, 'time': _time.strftime('%Y-%m-%dT%H:%M:%SZ', _time.gmtime(t)) if t else None,
+         'high': m.get('regularMarketDayHigh'), 'low': m.get('regularMarketDayLow'), 'prev_close': m.get('chartPreviousClose') or m.get('previousClose')}
+    _LIVE[sym] = (_time.time(), q); return q
+
+def live_quotes(symbols):
+    syms = [x for x in dict.fromkeys(symbols) if re.fullmatch(r'[\w^=.\-]{1,20}', x)][:80]
+    out, errs = {}, {}
+    for sym, fut in [(x, _POOL.submit(yahoo_quote, x)) for x in syms]:
+        try: out[sym] = fut.result(timeout=15)
+        except Exception as e: errs[sym] = str(e)[:80]
+    return {'quotes': out, 'errors': errs, 'source': 'Yahoo Finance chart API'}
 
 def pull():
     """Run the data collector once (one at a time). Returns (ok, message)."""
@@ -57,7 +88,10 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path, _, query = self.path.partition('?'); q = ('?' + query) if query else ''
-        if path.endswith('/proxy/health'): return self.send_json(200, {'ok': True, 'serverKeys': bool(KEY and SECRET), 'pull': True})
+        if path.endswith('/proxy/health'): return self.send_json(200, {'ok': True, 'serverKeys': bool(KEY and SECRET), 'pull': True, 'live': True})
+        if path.endswith('/proxy/live'):
+            syms = urllib.parse.parse_qs(query).get('symbols', [''])[0].split(',')
+            return self.send_json(200, live_quotes([x.strip() for x in syms if x.strip()]))
         m = re.search(r'/proxy/data(/v\d.*)$', path)
         if m: return self.forward('https://data.alpaca.markets' + m.group(1) + q)
         m = re.search(r'/proxy/trade(/v2/clock)$', path)

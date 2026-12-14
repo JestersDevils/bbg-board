@@ -13,6 +13,22 @@ jobs:
           done
       - name: Snapshot freshness
         run: curl -s https://jestersdevils.github.io/bbg-board/data/market.json | python3 -c "import json,sys;d=json.load(sys.stdin);print('generated',d['generated_at'],'quotes',len(d['quotes']),'news',len(d.get('news') or []),'events',len((d.get('calendar') or {}).get('events') or []),'indicators',len((d.get('indicators') or {}).get('items') or []),'av',d.get('av'),'errors',d['errors'][:10])"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Live sources (local server relay, Coinbase stream, CDN cache)
+        continue-on-error: true
+        run: |
+          python3 server/server.py --port 8090 & sleep 2
+          echo "== python /proxy/live"; curl -s "http://127.0.0.1:8090/proxy/live?symbols=ES=F,%5EGSPC,%5EVIX,DX-Y.NYB,%5ETNX,GC=F,CL=F,EURUSD=X" | head -c 1500; echo
+          kill %1 || true
+          node server/server.js --port 8091 & sleep 2
+          echo "== node /proxy/live"; curl -s "http://127.0.0.1:8091/proxy/live?symbols=NQ=F,%5ERUT" | head -c 600; echo
+          kill %1 || true
+          echo "== coinbase websocket"
+          node -e "const w=new WebSocket('wss://ws-feed.exchange.coinbase.com');let n=0;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD','ETH-USD'],channels:['ticker']}));w.onmessage=(e)=>{const m=JSON.parse(e.data);console.log(m.type,m.product_id||'',m.price||'',m.time||'');if(++n>=5){w.close();process.exit(0)}};setTimeout(()=>{console.log('timeout');process.exit(0)},15000)"
+          echo "== coingecko CORS"; curl -s -i "https://api.coingecko.com/api/v3/ping" -H "Origin: https://jestersdevils.github.io" | grep -iE "^HTTP|access-control-allow-origin" || true
+          echo "== pages CDN cache headers"; curl -s -I "https://jestersdevils.github.io/bbg-board/data/market.json?t=$(date +%s)" | grep -iE "^HTTP|cache-control|age:|x-cache|last-modified" || true
       - name: CORS preflight to Alpaca
         run: |
           for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do

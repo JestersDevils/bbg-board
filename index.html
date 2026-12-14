@@ -19,6 +19,7 @@
     <span class="bb-status" id="status">—</span>
     <span class="bb-meta" id="meta">Times ET</span>
     <span class="bb-pull" id="pull-status" hidden></span>
+    <span class="bb-live" id="live-status" hidden></span>
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
       <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
@@ -176,6 +177,13 @@
       <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
       <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
       <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="1800">30m</button></div>
+      <fieldset class="bb-new"><legend>Live streaming (prices update as they arrive)</legend>
+      <label class="bb-check"><input type="checkbox" name="liveOn"> Stream live prices</label>
+      <label>Finnhub API key (free, finnhub.io) — real-time US stocks, ETFs and FX<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="automatic on the local server · or https://….workers.dev"></label>
+      <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
+      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key) or, if you entered Alpaca keys above, Alpaca's free IEX feed. Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
+      </fieldset>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
       <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
       <p class="bb-note alpaca-only">Keys are stored only in this browser (localStorage) and are sent only to Alpaca or your own local server. Paper-account keys work.</p>
@@ -205,6 +213,7 @@
 <script src="js/providers/alpaca-calc.js"></script>
 <script src="js/providers/alpaca.js"></script>
 <script src="js/providers/snapshot.js"></script>
+<script src="js/live.js"></script>
 <script src="js/layout.js"></script>
 <script src="js/app.js"></script>
 </body>
