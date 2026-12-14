@@ -245,6 +245,8 @@ def process(raw):
         g10.append(dict(r, name=country, mf_ticker=r['ticker']) if r else {'name': country + ' (no CDS quoted by MacroFinance)', 'ticker': '', 'tenor': '—',
                     'value_bp': None, 'chg_bp': None, 'chg_1w_bp': None, 'chg_1m_bp': None, 'trend': [], 'as_of': None})
     _history([r for r in g10 if r.get('mf_ticker')])   # after the mega-caps, so they get the budget first
+    kw = re.compile(r'(?i)\b(united states|u\.?s\.?a?|america|united kingdom|britain|u\.?k\.?|germany|german|japan|canada|netherlands|switzerland|swiss|treasury|gilt|bund)\b')
+    print('cds table names mentioning missing G10 countries:', [r['name'] for r in cds if kw.search(r['name'])][:40])
     print('cds G10:', {r['name']: r['value_bp'] for r in g10})
     return {'source': 'MacroFinance', 'sovereign': g10, 'corporate': mega, 'note': note,
             'credit_names': len(cds)}
