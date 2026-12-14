@@ -163,5 +163,7 @@ def build(errors):
     data, saved = events.cached('cds_macrofinance_v2', 24, fetch_macrofinance, errors, retry_hours=24)
     if not data:
         mark('cds', False, ('; '.join(errors[n:]) or 'no MacroFinance credit data yet')[:200]); return None
+    print('cds sovereign:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('sovereign', [])))
+    print('cds corporate:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('corporate', [])))
     mark('cds', True, f"{len(data.get('sovereign', []))} sovereign, {len(data.get('corporate', []))} corporate; {calls_this_month()} of {MONTHLY} calls this month", saved)
     return data
