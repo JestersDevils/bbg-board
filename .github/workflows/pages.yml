@@ -82,4 +82,12 @@ jobs:
           path: _site
       - id: deployment
         if: steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # GitHub's Pages API sometimes fails briefly; try once more before giving up.
+      - name: Retry deploy
+        if: steps.gate.outputs.run == 'true' && steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - id: deployment2
+        if: steps.gate.outputs.run == 'true' && steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

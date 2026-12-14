@@ -64,7 +64,10 @@
     if (clock) $('status').replaceChildren(el('span', { className: live ? 'open' : 'closed', textContent: live ? 'NYSE OPEN' : 'NYSE CLOSED' }),
       document.createTextNode(live ? ' closes ' + fx.time(clock.next_close) + ' ET' : ' opens ' + fx.time(clock.next_open) + ' ET'));
     const age = m.generated_at ? (Date.now() - Date.parse(m.generated_at)) / 60000 : 0;
-    $('meta').replaceChildren(m.source + ' · ', el('span', { className: age > 30 ? 'stale' : '', textContent: 'data ' + fx.ago(m.generated_at) }), ' · ' + (m.delay_note || '') + ' · Times ET');
+    const stale = m.provider === 'snapshot' && age >= staleAfterMin();
+    $('meta').replaceChildren(...[m.source + ' · ', el('span', { className: stale ? 'stale' : '', textContent: 'data ' + fx.ago(m.generated_at) }),
+      stale ? el('button', { type: 'button', className: 'bb-stale', textContent: '⟳ PULL NOW', title: 'Data is older than the update schedule: pull new data now', onclick: () => pullNow(false) }) : null,
+      ' · ' + (m.delay_note || '') + ' · Times ET'].filter((x) => x != null));
 
     // takeaway
     const o0 = (m.openings || [])[0];
@@ -406,7 +409,7 @@
   function schedule() {
     clearTimeout(timer);
     const sec = intervalSec();
-    if (sec > 0) timer = setTimeout(() => { if (!document.hidden) refresh(); schedule(); }, sec * 1000);
+    if (sec > 0) timer = setTimeout(async () => { if (!document.hidden) { await refresh(); pullNow(true); } schedule(); }, sec * 1000);
   }
 
   // ---------- REFRESH button: pull new data now ----------
@@ -416,28 +419,44 @@
     const m = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0];
     return m && seg ? m[1] + '/' + seg : C.github.repo;
   }
-  async function pullNow() {
+  const dataAgeMin = () => { const g = state.model && state.model.generated_at; return g ? (Date.now() - Date.parse(g)) / 60000 : Infinity; };
+  const staleAfterMin = () => (futuresWeek() ? 7 : 33);    // the build schedule is 5 / 30 min (+ build time)
+  let lastDispatch = +localStorage.getItem('mm.lastPull') || 0;
+
+  async function pullNow(auto) {
     const s = API.settings();
-    refresh();                                         // newest published data + live crypto right away
-    if (pullTimer) return;                             // a pull is already in progress
-    const before = state.model && state.model.generated_at;
-    if (API.proxyAvailable && API.proxyCanPull && s.provider !== 'alpaca') {
+    if (!auto) await refresh();                        // newest published data + live crypto right away
+    if (pullTimer || s.provider === 'alpaca') return;  // a pull is already in progress / Alpaca is live already
+    if (API.proxyAvailable && API.proxyCanPull) {
+      if (auto && dataAgeMin() < staleAfterMin()) return;
       pullMsg('Pulling fresh data on this computer…');
+      pullTimer = true;
       try {
         const r = await fetch('proxy/pull', { method: 'POST' }), j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.message || 'HTTP ' + r.status);
-        pullMsg(''); refresh();
-      } catch (e) { pullMsg('Local data pull failed: ' + e.message + ' (is Python with tools/requirements.txt installed?)', true); setTimeout(() => pullMsg(''), 15000); }
+        pullMsg(''); await refresh();
+      } catch (e) { pullMsg('Local data pull failed: ' + e.message, true); setTimeout(() => pullMsg(''), 15000); }
+      pullTimer = null;
       return;
     }
-    if (!s.ghToken || s.provider === 'alpaca') return;
+    if (dataAgeMin() < 2) return;                      // just built: nothing newer exists yet
+    if (auto && dataAgeMin() < staleAfterMin()) return;
+    if (!s.ghToken) {
+      if (!auto && dataAgeMin() >= staleAfterMin()) {
+        pullMsg(`This is the newest data published (${Math.round(dataAgeMin())} min old): GitHub started its scheduled update late. Add a GitHub token in ⚙ SETTINGS so REFRESH can pull new data immediately.`, true);
+        setTimeout(() => pullMsg(''), 15000);
+      }
+      return;
+    }
+    if (auto && Date.now() - lastDispatch < 6 * 60000) return;   // don't pile up builds
     try {
       const r = await fetch(`https://api.github.com/repos/${githubRepo()}/actions/workflows/${C.github.workflow}/dispatches`, {
         method: 'POST', headers: { Authorization: 'Bearer ' + s.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
         body: JSON.stringify({ ref: C.github.ref }) });
       if (r.status !== 204) { const j = await r.json().catch(() => ({})); throw new Error((j.message || 'HTTP ' + r.status) + (r.status === 401 || r.status === 403 || r.status === 404 ? ' — check the token has Actions: Read and write on this repository' : '')); }
     } catch (e) { pullMsg('Could not start a data pull: ' + e.message, true); setTimeout(() => pullMsg(''), 20000); return; }
-    const t0 = Date.now();
+    lastDispatch = Date.now(); localStorage.setItem('mm.lastPull', String(lastDispatch));
+    const before = state.model && state.model.generated_at, t0 = Date.now();
     const tick = () => { const sec = Math.round((Date.now() - t0) / 1000);
       pullMsg(`Building fresh data on GitHub… ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`); };
     tick();
@@ -528,12 +547,12 @@
     API.save(s); schedule(); state.model = null; render(); refresh();
   });
   $('btn-settings').addEventListener('click', openSettings);
-  $('btn-refresh').addEventListener('click', pullNow);
+  $('btn-refresh').addEventListener('click', () => pullNow(false));
   $('btn-refresh').title = 'Pull the newest data now';
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.updated && Date.now() - state.updated > 30000) refresh(); });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
-  API.detectProxy().then(() => { schedule(); refresh(); });
+  API.detectProxy().then(async () => { schedule(); await refresh(); pullNow(true); });
 })();

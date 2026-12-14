@@ -124,3 +124,8 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-pull { color:#000; background:var(--bb-amber); padding:1px 6px; font-size:11px; }
 .bb-pull.err { background:#ff4d4d; }
 .bb-spark { display:block; }
+.bb-toast { position:fixed; left:50%; bottom:18px; transform:translate(-50%, 30px); opacity:0; transition:all .2s; background:var(--bb-amber, #ffa028); color:#000;
+  padding:6px 12px; font:12px ui-monospace, monospace; z-index:1000; pointer-events:none; max-width:92vw; }
+.bb-toast.show { opacity:1; transform:translate(-50%, 0); }
+.bb-toast.err { background:#ff4d4d; color:#fff; }
+.bb-stale { color:#000; background:#ff4d4d; padding:1px 6px; cursor:pointer; border:0; font:inherit; font-size:11px; }

@@ -105,7 +105,8 @@ days to expiry / 360, and premium minus fair value. With the cash market closed 
 ### Arranging windows
 Drag a window by ⠿ on its title bar (mouse or touch; arrow keys on a focused ⠿ also move it), ⇔ toggles full width,
 ✕ closes it. ▦ WINDOWS reopens closed windows, reorders them, adds watchlist windows (any instruments in the feed)
-and resets the layout. The layout is saved in this browser.
+and resets the layout. Every change is saved automatically in this browser ("Layout saved ✓"). COPY LAYOUT LINK
+gives a link that applies the same layout on another device or browser; LOAD LAYOUT accepts a pasted link or code.
 
 ### Refresh & schedule
 * **⟳ REFRESH** always loads the newest copy of the data (bypassing browser and CDN caches, never going back to an
@@ -115,8 +116,14 @@ and resets the layout. The layout is saved in this browser.
   (about 2–4 min). On the bundled local server, REFRESH runs `tools/fetch_data.py` on your computer instead
   (needs `pip install -r tools/requirements.txt`; set `ALPHAVANTAGE_API_KEY` for calendar extras).
 * **Auto-refresh** (default): every 5 min from Sunday 5pm to Friday 5pm New York time, every 30 min otherwise.
-  The GitHub Action rebuilds the snapshot on the same schedule (`tools/gate.py`). A fixed interval or off can be
-  chosen in Settings. If a build can't fetch data, the previous snapshot is kept.
+  The GitHub Action asks to rebuild on the same schedule (`tools/gate.py`), **but GitHub throttles frequent
+  scheduled runs and often starts them only every 1–2 hours.** The header flags stale data with ⟳ PULL NOW.
+  With a GitHub token in Settings, any open copy of the app starts a build itself whenever the data is older than
+  the schedule (7 min on weekdays, 33 min otherwise), so a display board stays current. For updates with no
+  browser open, use a free external scheduler (e.g. cron-job.org) to POST every 5 min to
+  `https://api.github.com/repos/JestersDevils/bbg-board/actions/workflows/pages.yml/dispatches` with body
+  `{"ref":"main"}` and headers `Authorization: Bearer <token>` and `Accept: application/vnd.github+json`.
+  If a build can't fetch data, the previous snapshot is kept; a failed Pages deploy is retried once.
 
 ### Crypto
 Top coins by market cap (stablecoins and wrapped tokens excluded): price, 1h/24h/7d change, 24h range, market cap,

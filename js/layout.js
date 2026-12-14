@@ -14,7 +14,29 @@
     try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { s = {}; }
     return { order: Array.isArray(s.order) ? s.order : [], closed: Array.isArray(s.closed) ? s.closed : [], wide: s.wide || {}, custom: Array.isArray(s.custom) ? s.custom : [] };
   }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(L)); } catch (e) { /* storage full or blocked */ } };
+  let toastT;
+  function toast(msg, err) {
+    let t = $('bb-toast');
+    if (!t) { t = el('div', { id: 'bb-toast', className: 'bb-toast', role: 'status' }); document.body.append(t); }
+    t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), err ? 6000 : 1600);
+  }
+  function save(quiet) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(L));
+      if (JSON.parse(localStorage.getItem(KEY)).order.join() !== L.order.join()) throw new Error('not stored');
+      if (!quiet) toast('Layout saved ✓');
+    } catch (e) { toast('Could not save the layout: this browser is blocking storage (private mode?). Use ▦ WINDOWS → COPY LAYOUT CODE to keep it.', true); }
+  }
+  // layout code: share/restore a layout across devices and browsers
+  const encode = () => btoa(unescape(encodeURIComponent(JSON.stringify(L))));
+  function importCode(code) {
+    const s = JSON.parse(decodeURIComponent(escape(atob(String(code).trim().replace(/^.*[#&?]layout=/, '')))));
+    if (!s || !Array.isArray(s.order)) throw new Error('not a layout code');
+    L = { order: s.order, closed: s.closed || [], wide: s.wide || {}, custom: s.custom || [] };
+    panels().forEach((p) => { if (p.dataset.custom) p.remove(); });
+    save(true); apply(); relayout(); toast('Layout loaded ✓');
+  }
   const panels = () => [...grid.querySelectorAll(':scope > .bb-panel')];
   const title = (p) => { const s = p.querySelector('.bb-h > span'); return (s ? s.textContent : p.id).replace(/\s+/g, ' ').trim(); };
   const relayout = () => window.dispatchEvent(new Event('resize'));   // charts re-measure their width
@@ -179,6 +201,19 @@
     L = { order: [], closed: [], wide: {}, custom: L.custom }; save(); apply(); list(); relayout();
   });
   $('btn-windows').addEventListener('click', () => openManager(null));
+  $('w-copy').addEventListener('click', async () => {
+    const link = location.origin + location.pathname + '#layout=' + encode();
+    try { await navigator.clipboard.writeText(link); toast('Layout link copied ✓ — open it on another device to use this layout'); }
+    catch (e) { prompt('Copy this link and open it on another device:', link); }
+  });
+  $('w-load').addEventListener('click', () => {
+    const c = prompt('Paste a layout link or code:'); if (!c) return;
+    try { importCode(c); list(); } catch (e) { toast('That is not a valid layout code.', true); }
+  });
+  if (/[#&]layout=/.test(location.hash)) {          // layout shared by link
+    try { importCode(location.hash); } catch (e) { toast('The layout in this link could not be read.', true); }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   document.addEventListener('mm:model', (e) => { model = e.detail; renderCustom(); if (dlg.open && !editing && !$('nw-syms').querySelector('input')) picker([]); });
 
   apply();
