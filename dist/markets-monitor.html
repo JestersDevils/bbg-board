@@ -628,7 +628,7 @@ window.MM_SNAPSHOT = {
 //   Finnhub WebSocket (US stocks/ETFs and FX trades; free API key in Settings)
 //   Alpaca WebSocket (US stocks/ETFs, IEX feed; free account keys in Settings)
 //   Yahoo Finance quotes polled through a small proxy: index futures, cash indices, VIX, DXY/FX,
-//   commodity futures, Treasury yields. The bundled local server provides it (/proxy/live); on the
+//   commodity futures, Treasury yields (and US stocks/ETFs when no streaming stock feed is set). The bundled local server provides it (/proxy/live); on the
 //   hosted site you can deploy worker/live-proxy.js (Cloudflare Workers, free) and paste its URL in Settings.
 // Each source calls onTick(symbol, {last, time, high, low, volume, open}) with the snapshot's symbol names.
 window.MM_LIVE = (() => {
@@ -698,12 +698,16 @@ window.MM_LIVE = (() => {
   function yahooPoll(base, symbols, sec) {
     const b = base.replace(/\/+$/, ''), url = /\/live$/.test(b) ? b : b + '/live';
     let busy = false;
+    const chunks = []; for (let i = 0; i < symbols.length; i += 40) chunks.push(symbols.slice(i, i + 40));   // Cloudflare free: <50 lookups/request
     const run = async () => {
       if (busy || document.hidden) return; busy = true;
       try {
-        const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'symbols=' + encodeURIComponent(symbols.join(',')), { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const j = await r.json(), q = j.quotes || {};
+        const res = await Promise.all(chunks.map(async (c) => {
+          const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'symbols=' + encodeURIComponent(c.join(',')), { cache: 'no-store' });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        }));
+        const q = Object.assign({}, ...res.map((j) => j.quotes || {}));
         let n = 0;
         Object.entries(q).forEach(([sym, d]) => { if (d && d.last != null) { n++; tick(sym, Object.assign({ src: 'Yahoo' }, d)); } });
         setStatus('markets', n ? 'live' : 'error', n ? `Yahoo via proxy · every ${sec}s` : 'proxy returned no quotes');
@@ -726,8 +730,9 @@ window.MM_LIVE = (() => {
     if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
     else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks);
     if (o.proxyBase) {
-      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].flatMap((k) => g[k] || []);
-      if (ys.length) yahooPoll(o.proxyBase, [...new Set(ys)], Math.max(5, +s.livePollSec || 15));
+      // without a streaming stock feed, the relay also polls the stocks/ETFs (Yahoo's US stock quotes are real time)
+      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey || (s.keyId && s.secret) ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
+      if (ys.length) yahooPoll(o.proxyBase, [...new Set(ys)].slice(0, 120), Math.max(5, +s.livePollSec || 15));
     }
   }
   return { start, stop, get sources() { return st.sources; } };

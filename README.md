@@ -137,10 +137,15 @@ are recalculated from each new futures price. The header shows each live source:
 | Data | Live source | Needs |
 |---|---|---|
 | Crypto | Coinbase Exchange WebSocket, tick-by-tick (+ CoinGecko for rankings/market caps) | nothing |
-| US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket | free API key from finnhub.io (Settings) |
+| US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket, or the quote relay below (polled) when no stock feed is set | Finnhub: free key in Settings |
 | …or US stocks & ETFs | Alpaca IEX WebSocket | free Alpaca keys (Settings) |
 | Index futures, cash indices, VIX, DXY, commodities, Treasury yields | Yahoo Finance chart API via a relay, polled every 15 s | runs automatically on the local server; for the website deploy `worker/live-proxy.js` (Cloudflare Workers, free) and paste its URL in Settings |
 | Calendar, news, Fed probabilities, Treasury curve, indicators | snapshot from the GitHub Action | nothing |
 
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
+
+### Optional secret: FINNHUB_API_KEY
+Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News
+and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's. The key stays on
+GitHub; the page never receives it.

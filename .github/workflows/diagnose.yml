@@ -29,17 +29,6 @@ jobs:
           node -e "const w=new WebSocket('wss://ws-feed.exchange.coinbase.com');let n=0;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD','ETH-USD'],channels:['ticker']}));w.onmessage=(e)=>{const m=JSON.parse(e.data);console.log(m.type,m.product_id||'',m.price||'',m.time||'');if(++n>=5){w.close();process.exit(0)}};setTimeout(()=>{console.log('timeout');process.exit(0)},15000)"
           echo "== coingecko CORS"; curl -s -i "https://api.coingecko.com/api/v3/ping" -H "Origin: https://jestersdevils.github.io" | grep -iE "^HTTP|access-control-allow-origin" || true
           echo "== pages CDN cache headers"; curl -s -I "https://jestersdevils.github.io/bbg-board/data/market.json?t=$(date +%s)" | grep -iE "^HTTP|cache-control|age:|x-cache|last-modified" || true
-      - name: CDS source probe
-        continue-on-error: true
-        run: |
-          A="markets-monitor (github.com/JestersDevils/bbg-board)"
-          curl -s -A "$A" "https://www.worldgovernmentbonds.com/sovereign-cds/" -o cds.html
-          echo "== scripts"; grep -oE "<script[^>]+src=\"[^\"]+\"" cds.html | grep -iE "cds|wgb|custom|main" | head
-          for js in $(grep -oE "src=\"[^\"]+\.js[^\"]*\"" cds.html | sed 's/src="//;s/"$//' | grep -iE "cds|wgb|theme|custom|main|plugin" | head -6); do
-            echo "== $js"; curl -s -A "$A" "$js" | grep -oE ".{0,200}(cds/v1|ENDPOINT|GLOBALVAR|ajax\(|fetch\().{0,300}" | head -6
-          done
-          echo "== GET endpoint"; curl -s -A "$A" "https://www.worldgovernmentbonds.com/wp-json/cds/v1/main" | head -c 600; echo
-          echo "== POST endpoint"; curl -s -A "$A" -X POST -H "Content-Type: application/json" -d '{"GLOBALVAR":{"JS_VARIABLE":"jsGlobalVars","FUNCTION":"CDS","DOMESTIC":true,"ENDPOINT":"https://www.worldgovernmentbonds.com/wp-json/cds/v1/main","DATE_RIF":"2099-12-31","OBJ":null,"COUNTRY1":null,"COUNTRY2":null,"OBJ1":null,"OBJ2":null,"IS_THEME_DARK":false}}' "https://www.worldgovernmentbonds.com/wp-json/cds/v1/main" | head -c 1500; echo
       - name: CORS preflight to Alpaca
         run: |
           for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do
