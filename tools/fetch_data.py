@@ -11,6 +11,8 @@ Usage: python tools/fetch_data.py out/market.json
 import io, json, math, os, sys, datetime as dt, traceback, urllib.request
 import pandas as pd
 import yfinance as yf
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from status import STATUS, mark
 import pandas_market_calendars as mcal
 
 ET = 'America/New_York'
@@ -238,11 +240,25 @@ def alpaca_get(path):
     req = urllib.request.Request('https://data.alpaca.markets' + path, headers={'APCA-API-KEY-ID': kid, 'APCA-API-SECRET-KEY': sec, 'Accept': 'application/json'})
     with urllib.request.urlopen(req, timeout=20) as r: return json.load(r)
 
+def alpaca_hint():
+    """Explain a rejected key pair without revealing it: shape of the values and which Alpaca account accepts them."""
+    kid, sec = os.environ.get('ALPACA_KEY_ID', ''), os.environ.get('ALPACA_SECRET_KEY', '')
+    k, c = kid.strip(), sec.strip()
+    bits = [f'key id {len(k)} chars starting {k[:2]!r}', f'secret {len(c)} chars']
+    if kid != k or sec != c: bits.append('values had spaces/newlines (trimmed)')
+    if k[:2] not in ('PK', 'AK'): bits.append('key IDs normally start PK (paper) or AK (live) - secrets swapped?')
+    for name, host in (('paper', 'paper-api.alpaca.markets'), ('live', 'api.alpaca.markets')):
+        try:
+            req = urllib.request.Request(f'https://{host}/v2/account', headers={'APCA-API-KEY-ID': k, 'APCA-API-SECRET-KEY': c})
+            with urllib.request.urlopen(req, timeout=15) as r: bits.append(f'{name} account: accepted ({r.status})')
+        except Exception as e: bits.append(f'{name} account: {getattr(e, "code", e)}')
+    return ' [' + '; '.join(bits) + ']'
+
 def alpaca_fill(quotes):
     """Fill US stock/ETF quotes Yahoo missed (or that are older) from Alpaca's free IEX snapshots."""
     syms = [s for s in GROUPS['megacaps'] + GROUPS['sectors']]
     j = alpaca_get('/v2/stocks/snapshots?feed=iex&symbols=' + ','.join(syms))
-    if j is None: return
+    if j is None: mark('alpaca_quotes', None, 'ALPACA_KEY_ID / ALPACA_SECRET_KEY secrets not set'); return
     n = 0
     for sym, sn in (j or {}).items():
         tr, db, pb = sn.get('latestTrade') or {}, sn.get('dailyBar') or {}, sn.get('prevDailyBar') or {}
@@ -256,6 +272,7 @@ def alpaca_fill(quotes):
         quotes[sym] = new; n += 1
     ERRORS[:] = [e for e in ERRORS if not (e.endswith(': no daily data') and e.split(':')[0] in quotes)]
     print(f'alpaca: {len(j or {})} snapshots, {n} quotes newer than Yahoo used')
+    mark('alpaca_quotes', bool(j), f'{len(j or {})} snapshots, {n} newer than Yahoo used')
 
 # ---- Treasury curve ----------------------------------------------------------------------
 TENORS = [('1 Mo', '1M', 1/12), ('2 Mo', '2M', 2/12), ('3 Mo', '3M', .25), ('4 Mo', '4M', 1/3), ('6 Mo', '6M', .5), ('1 Yr', '1Y', 1), ('2 Yr', '2Y', 2), ('3 Yr', '3Y', 3),
@@ -288,14 +305,16 @@ def main(out):
     intra = download(syms, period='5d', interval='5m', prepost=True)
     quotes = build_quotes(daily, intra)
     try: alpaca_fill(quotes)
-    except Exception as e: ERRORS.append(f'alpaca quotes: {e}')
+    except Exception as e:
+        hint = alpaca_hint() if '401' in str(e) or '403' in str(e) else ''
+        ERRORS.append(f'alpaca quotes: {e}{hint}'); mark('alpaca_quotes', False, f'{e}{hint}')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
     try: fairvalue = build_fairvalue(openings, quotes, clk)
     except Exception: fairvalue = None; ERRORS.append('fairvalue: ' + traceback.format_exc(limit=1))
     curve = {'kind': 'yields', 'live': [s for s in GROUPS['yields'] if s in quotes]}
-    try: curve['official'] = treasury_curve()
-    except Exception as e: ERRORS.append(f'treasury curve: {e}')
+    try: curve['official'] = treasury_curve(); mark('treasury', True, 'curve ' + curve['official']['date'])
+    except Exception as e: ERRORS.append(f'treasury curve: {e}'); mark('treasury', False, e)
     off = curve.get('official')
     if '2YY=F' not in quotes and off:                    # Yahoo has no live 2Y: use the official close
         p2 = next((p for p in off['points'] if p['tenor'] == '2Y'), None)
@@ -322,16 +341,29 @@ def main(out):
             import fedwatch
             fomc, _ = events.cached('fomc_schedule', 24, events.fomc_schedule, ERRORS)
             dates = sorted({pd.Timestamp(e['time']).tz_convert(ET).normalize() for e in (fomc or []) if e['title'].startswith('FOMC rate')})
-            ev['fedwatch'] = fedwatch.build(NOW, dates, ERRORS)
+            nerr = len(ERRORS); ev['fedwatch'] = fedwatch.build(NOW, dates, ERRORS)
+            mark('fedwatch', bool(ev['fedwatch']), (f"{len(ev['fedwatch']['meetings'])} meetings" if ev['fedwatch'] else '; '.join(ERRORS[nerr:])[:150]))
         except Exception:
             ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
+    ny = sum(1 for q in quotes.values() if q.get('src') != 'Alpaca IEX')
+    mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
+    FEEDS = [('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'), ('Prices', 'alpaca_quotes', 'Alpaca IEX stock prices'),
+             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
+             ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'alpaca_news', 'Alpaca / Benzinga news'), ('News', 'rss', 'Publisher RSS feeds'),
+             ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
+             ('Calendar', 'ff_thisweek', 'Forex Factory calendar'), ('Calendar', 'fomc_schedule', 'Fed FOMC calendar'), ('Calendar', 'bls_schedule', 'BLS release schedule')]
+    nq = [k for k in STATUS if k.startswith('nasdaq_')]
+    if nq: mark('nasdaq', any(STATUS[k]['ok'] for k in nq), next((STATUS[k]['detail'] for k in nq if not STATUS[k]['ok']), 'ok'), max(STATUS[k]['at'] or 0 for k in nq))
+    FEEDS.append(('Calendar', 'nasdaq', 'Nasdaq economic calendar (actuals)'))
+    feeds = [{'group': g, 'id': k, 'name': n, 'ok': STATUS[k]['ok'], 'detail': STATUS[k]['detail'],
+              'at': pd.Timestamp(STATUS[k]['at'], unit='s', tz='UTC').isoformat() if STATUS[k].get('at') else None} for g, k, n in FEEDS if k in STATUS]
     data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),
             'source': 'Yahoo Finance (via yfinance) · U.S. Treasury · NYSE calendar',
             'delay_note': 'Snapshot rebuilt every 5 min Sun 5pm–Fri 5pm ET (30 min otherwise); exchange data may lag 10–15 min',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,
-            'curve': curve, 'fairvalue': fairvalue, 'errors': ERRORS}
+            'curve': curve, 'fairvalue': fairvalue, 'feeds': feeds, 'errors': ERRORS}
     if not quotes:   # never replace a good snapshot with an empty one
         print('no market data fetched; keeping the previous snapshot. First errors: ' + '; '.join(ERRORS[:3])[:400], file=sys.stderr)
         sys.exit(2)
@@ -339,6 +371,7 @@ def main(out):
     with open(tmp, 'w') as f: json.dump(data, f, separators=(',', ':'), default=str)
     __import__('os').replace(tmp, out)            # atomic: the app never reads a half-written file
     from collections import Counter
+    print('feeds:', ', '.join(f"{f['id']}={'ok' if f['ok'] else 'off' if f['ok'] is None else 'FAIL'}" for f in data['feeds']))
     print('news by source:', dict(Counter(n.get('source') for n in data.get('news') or []).most_common(12)))
     print('earnings source:', next((e.get('source') for e in (data.get('calendar') or {}).get('events', []) if e.get('kind') == 'earnings'), None))
     evs = (data.get('calendar') or {}).get('events', []); fwd = data.get('fedwatch') or {}

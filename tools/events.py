@@ -13,6 +13,7 @@ import csv, io, json, os, time, re, html, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 import pandas as pd
+from status import mark
 
 UA = {'User-Agent': 'Mozilla/5.0 (markets-monitor; +https://github.com/JestersDevils/bbg-board)'}
 CACHE = os.environ.get('MM_CACHE_DIR', '.cache')
@@ -34,17 +35,21 @@ def cached(name, ttl_hours, fetch, errors, retry_hours=6):
     if os.path.exists(path):
         try:
             old = json.load(open(path))
-            if old.get('saved') and time.time() - old['saved'] < ttl_hours * 3600: return old.get('data'), old['saved']
+            if old.get('saved') and time.time() - old['saved'] < ttl_hours * 3600:
+                mark(name, True, 'cached', old['saved']); return old.get('data'), old['saved']
             if old.get('failed_at') and time.time() - old['failed_at'] < retry_hours * 3600:
                 errors.append(f"{name}: {old.get('error')} (waiting before retry)")
+                mark(name, False, old.get('error'), old.get('saved') or old.get('failed_at'))
                 return old.get('data'), old.get('saved')
         except Exception: old = None
     try:
         data = fetch()
         json.dump({'saved': time.time(), 'data': data}, open(path, 'w'))
+        mark(name, True, 'updated')
         return data, time.time()
     except Exception as e:
         errors.append(f'{name}: {e}')
+        mark(name, False, e, (old or {}).get('saved'))
         keep = dict(old or {}, failed_at=time.time(), error=str(e)[:200])
         json.dump(keep, open(path, 'w'))
         return keep.get('data'), keep.get('saved')
@@ -349,14 +354,19 @@ def finnhub_earnings(now):
 def build_news(errors):
     items, failed = [], []
     if FH_KEY:
-        try: items += finnhub_news()
-        except Exception as e: failed.append(f'Finnhub ({str(e)[:60]})')
+        try: x = finnhub_news(); items += x; mark('finnhub_news', True, f'{len(x)} headlines')
+        except Exception as e: failed.append(f'Finnhub ({str(e)[:60]})'); mark('finnhub_news', False, e)
+    else: mark('finnhub_news', None, 'FINNHUB_API_KEY secret not set')
     if os.environ.get('ALPACA_KEY_ID') and os.environ.get('ALPACA_SECRET_KEY'):
-        try: items += alpaca_news()
-        except Exception as e: failed.append(f'Alpaca/Benzinga ({str(e)[:60]})')
+        try: x = alpaca_news(); items += x; mark('alpaca_news', True, f'{len(x)} headlines')
+        except Exception as e: failed.append(f'Alpaca/Benzinga ({str(e)[:60]})'); mark('alpaca_news', False, e)
+    else: mark('alpaca_news', None, 'ALPACA_KEY_ID / ALPACA_SECRET_KEY secrets not set')
+    bad_rss = 0
     for name, url in RSS:
         try: items += rss(name, url)
-        except Exception as e: failed.append(f'{name} ({str(e)[:60]})')
+        except Exception as e: failed.append(f'{name} ({str(e)[:60]})'); bad_rss += 1
+    bad_names = ', '.join(f.split(' (')[0] for f in failed if not f.startswith(('Finnhub', 'Alpaca')))
+    mark('rss', bad_rss < len(RSS), f'{len(RSS) - bad_rss} of {len(RSS)} feeds' + (': failed ' + bad_names if bad_rss else ''))
     if failed: errors.append('news feeds unavailable: ' + '; '.join(failed))
     seen, keep = set(), []
     for n in items:

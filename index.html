@@ -20,6 +20,7 @@
     <span class="bb-meta" id="meta">Times ET</span>
     <span class="bb-pull" id="pull-status" hidden></span>
     <span class="bb-live" id="live-status" hidden></span>
+    <button type="button" class="bb-feeds" id="btn-feeds" title="Data feed status">FEEDS <span id="feeds-dots">…</span></button>
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
       <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
@@ -192,6 +193,16 @@
   </form>
 </dialog>
 
+<dialog id="feeds">
+  <form method="dialog">
+    <h2 class="bb-h"><span>DATA FEED STATUS</span><small id="feeds-sub"></small></h2>
+    <div class="bb-form">
+      <div class="bb-tw"><table><thead><tr><th class="l">Feed</th><th class="l">Status</th><th class="l">Detail</th><th>Last update</th></tr></thead><tbody id="feeds-rows"></tbody></table></div>
+      <p class="bb-note">● green = working · ● amber = connecting or using a cached copy after an error · ● red = failing · ○ grey = not set up. Build feeds run on GitHub with your secrets; live feeds run in this browser.</p>
+      <div class="bb-form-actions"><button value="close" class="primary">CLOSE</button></div>
+    </div>
+  </form>
+</dialog>
 <dialog id="windows">
   <form method="dialog">
     <h2 class="bb-h"><span>WINDOWS</span><small>drag a window by ⠿ on its title bar, or use the arrows here</small></h2>

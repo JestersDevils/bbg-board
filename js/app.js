@@ -155,6 +155,7 @@
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
+    renderFeeds();
   }
 
   function renderCurve(m) {
@@ -602,6 +603,43 @@
     const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : '';
     MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, onTick, onStatus: liveStatus });
   }
+
+  // ---------- FEEDS indicator: health of every data source ----------
+  const dot = (st) => el('span', { className: 'd ' + st, textContent: st === 'off' ? '○' : '●' });
+  function feedRows() {
+    const m = state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model || {};
+    const rows = [], live = MM_LIVE.sources, s = API.settings();
+    const age = m.generated_at ? (Date.now() - Date.parse(m.generated_at)) / 60000 : null;
+    rows.push({ group: 'Snapshot (GitHub build)', name: 'Snapshot data file', st: age == null ? 'bad' : age < staleAfterMin() ? 'ok' : age < 120 ? 'warn' : 'bad',
+      detail: age == null ? (state.error || 'not loaded') : 'built ' + fx.ago(m.generated_at), at: m.generated_at });
+    (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
+    const lv = (k, name, offMsg) => { const x = live[k];
+      rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
+    lv('stocks', 'Stock stream (Finnhub / Alpaca)', s.finnhubKey || (s.keyId && s.secret) ? 'not started' : 'no Finnhub or Alpaca key in Settings on this device');
+    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey || (s.keyId && s.secret) ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
+    lv('crypto', 'Crypto stream (Coinbase)', 'off');
+    rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
+    return rows;
+  }
+  function renderFeeds() {
+    const rows = feedRows();
+    const stock = rows.filter((r) => /Yahoo|Alpaca IEX|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
+    const worst = (rs) => (rs.some((r) => r.st === 'bad') ? 'bad' : rs.some((r) => r.st === 'warn') ? 'warn' : rs.length ? 'ok' : 'off');
+    const others = rows.filter((r) => !stock.includes(r) && r.st !== 'off');
+    $('feeds-dots').replaceChildren(dot(worst(stock)), dot(worst(others)));
+    $('btn-feeds').title = 'Data feeds — stocks & prices: ' + worst(stock) + ', other feeds: ' + worst(others) + '. Click for details.';
+    if (!$('feeds').open) return;
+    const ok = rows.filter((r) => r.st === 'ok').length;
+    $('feeds-sub').textContent = ok + ' of ' + rows.filter((r) => r.st !== 'off').length + ' active feeds working';
+    const tb = $('feeds-rows'); tb.replaceChildren(); let g = null;
+    rows.forEach((r) => {
+      if (r.group !== g) { g = r.group; tb.append(el('tr', { className: 'grp' }, el('td', { colSpan: 4, textContent: g.toUpperCase() }))); }
+      tb.append(el('tr', null, el('td', { className: 'l', textContent: r.name }), el('td', { className: 'l' }, dot(r.st), ' ' + { ok: 'working', warn: 'degraded', bad: 'failing', off: 'not set up' }[r.st]),
+        el('td', { className: 'l nm', textContent: r.detail || '' }), el('td', { textContent: r.at ? fx.time(r.at) + ' ET' : '—' })));
+    });
+  }
+  $('btn-feeds').addEventListener('click', () => { $('feeds').showModal(); renderFeeds(); });
+  setInterval(renderFeeds, 5000);
 
   // ---------- settings ----------
   const dlg = $('settings'), form = $('settings-form'), FIELDS = ['provider', 'keyId', 'secret', 'env', 'feed', 'intradayFeed', 'refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec', 'mode'];

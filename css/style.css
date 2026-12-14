@@ -141,3 +141,8 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb td.flash-up { animation:flashUp 1.2s ease-out; }
 .bb td.flash-dn { animation:flashDn 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .bb td.flash-up, .bb td.flash-dn { animation:none; } }
+.bb .bb-feeds { font-size:11px; padding:1px 6px; }
+.bb-feeds .d, #feeds-rows .d { font-size:12px; }
+.d.ok { color:var(--bb-up); } .d.warn { color:#e6c200; } .d.bad { color:var(--bb-dn); } .d.off { color:#666; }
+#feeds { max-width:min(860px,96vw); width:100%; }
+#feeds-rows tr.grp td { color:var(--bb-amber); padding-top:8px; }
