@@ -129,3 +129,18 @@ gives a link that applies the same layout on another device or browser; LOAD LAY
 Top coins by market cap (stablecoins and wrapped tokens excluded): price, 1h/24h/7d change, 24h range, market cap,
 volume and a 7-day sparkline, plus total market cap and BTC/ETH dominance. Live from the CoinGecko public API in
 your browser; BTC, ETH and other majors are also in the snapshot (Yahoo) as a fallback and for watchlists.
+
+### Live streaming (prices update as they arrive)
+The page loads once; prices then stream into it and changed cells flash green/red. Indicated opens and fair values
+are recalculated from each new futures price. The header shows each live source: green = streaming.
+
+| Data | Live source | Needs |
+|---|---|---|
+| Crypto | Coinbase Exchange WebSocket, tick-by-tick (+ CoinGecko for rankings/market caps) | nothing |
+| US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket | free API key from finnhub.io (Settings) |
+| …or US stocks & ETFs | Alpaca IEX WebSocket | free Alpaca keys (Settings) |
+| Index futures, cash indices, VIX, DXY, commodities, Treasury yields | Yahoo Finance chart API via a relay, polled every 15 s | runs automatically on the local server; for the website deploy `worker/live-proxy.js` (Cloudflare Workers, free) and paste its URL in Settings |
+| Calendar, news, Fed probabilities, Treasury curve, indicators | snapshot from the GitHub Action | nothing |
+
+Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
+can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
