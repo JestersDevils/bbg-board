@@ -29,6 +29,14 @@ jobs:
           node -e "const w=new WebSocket('wss://ws-feed.exchange.coinbase.com');let n=0;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD','ETH-USD'],channels:['ticker']}));w.onmessage=(e)=>{const m=JSON.parse(e.data);console.log(m.type,m.product_id||'',m.price||'',m.time||'');if(++n>=5){w.close();process.exit(0)}};setTimeout(()=>{console.log('timeout');process.exit(0)},15000)"
           echo "== coingecko CORS"; curl -s -i "https://api.coingecko.com/api/v3/ping" -H "Origin: https://jestersdevils.github.io" | grep -iE "^HTTP|access-control-allow-origin" || true
           echo "== pages CDN cache headers"; curl -s -I "https://jestersdevils.github.io/bbg-board/data/market.json?t=$(date +%s)" | grep -iE "^HTTP|cache-control|age:|x-cache|last-modified" || true
+      - name: CDS source probe
+        continue-on-error: true
+        run: |
+          for u in "https://www.worldgovernmentbonds.com/robots.txt" "https://www.worldgovernmentbonds.com/sovereign-cds/" "https://www.worldgovernmentbonds.com/cds-historical-data/united-states/5-years/"; do
+            code=$(curl -s -o /tmp/p.html -w "%{http_code}" -A "markets-monitor (github.com/JestersDevils/bbg-board)" "$u"); echo "$code $u $(wc -c </tmp/p.html) bytes"
+          done
+          sed -n '1,40p' /tmp/robots.txt 2>/dev/null; curl -s -A "markets-monitor" https://www.worldgovernmentbonds.com/robots.txt | head -30
+          curl -s -A "markets-monitor" "https://www.worldgovernmentbonds.com/sovereign-cds/" | grep -oiE "(5 ?Years? CDS|CDS Value|Germany|Italy|Japan|United States)[^<]{0,60}" | head -12
       - name: CORS preflight to Alpaca
         run: |
           for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do
