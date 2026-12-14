@@ -7,7 +7,7 @@ with up to 10 codes each (the lowest plan's per-call limit).
 """
 import json, os, urllib.error, urllib.parse, urllib.request
 
-HOSTS = ['https://api.itick.org', 'https://api-free.itick.org']   # free-plan keys answer on api-free
+HOSTS = ['https://api-free.itick.org', 'https://api.itick.org']   # free-plan host first; api.itick.org for paid keys
 _HOST = {}
 
 def key():
@@ -51,6 +51,26 @@ def _f(v):
         return None if v != v or v == 0 else v
     except (TypeError, ValueError):
         return None
+
+def probe():
+    """One-time check (result cached in .cache/itick_probe.json) of what this key's plan accepts: a single quote and
+    batch quotes of growing size, 13 s apart to respect the free 5-calls-a-minute limit."""
+    import time
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.cache', 'itick_probe.json')
+    try: return json.load(open(path))
+    except Exception: pass
+    res = {}
+    tests = [('single', '/future/quote', {'region': 'US', 'code': 'ES'})] + \
+            [(f'batch{n}', '/future/quotes', {'region': 'US', 'codes': ','.join(['ES', 'NQ', 'YM', 'RTY', 'CL'][:n])}) for n in (1, 2, 3, 5)]
+    for i, (name, path_, params) in enumerate(tests):
+        if i: time.sleep(13)
+        try:
+            d = _get(path_, **params)
+            res[name] = 'ok: ' + json.dumps(d)[:160]
+        except Exception as e: res[name] = 'error: ' + str(e)[:160]
+        print(f'itick probe {name}: {res[name]}')
+    os.makedirs(os.path.dirname(path), exist_ok=True); json.dump(res, open(path, 'w'))
+    return res
 
 def fill(quotes, meta, num):
     """Use iTick quotes that are newer than Yahoo's and agree with it. Returns (received, used, detail)."""

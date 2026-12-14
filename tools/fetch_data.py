@@ -267,7 +267,8 @@ def main(out):
     import itick
     if itick.key():
         try:
-            n, used, det = itick.fill(quotes, Q, num); print('itick:', det); mark('itick', n > 0, det)
+            pr = itick.probe()
+            n, used, det = 0, 0, 'probe: ' + '; '.join(f'{k} {v[:60]}' for k, v in pr.items()); print('itick:', det); mark('itick', any(v.startswith('ok') for v in pr.values()), det)
         except Exception as e: ERRORS.append(f'itick quotes: {e}'); mark('itick', False, str(e)[:160])
     else: mark('itick', None, 'ITICK_API_KEY secret not set')
     import eodhd
