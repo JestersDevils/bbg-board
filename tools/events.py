@@ -17,6 +17,7 @@ import pandas as pd
 UA = {'User-Agent': 'Mozilla/5.0 (markets-monitor; +https://github.com/JestersDevils/bbg-board)'}
 CACHE = os.environ.get('MM_CACHE_DIR', '.cache')
 AV_KEY = os.environ.get('ALPHAVANTAGE_API_KEY', '').strip()
+FH_KEY = os.environ.get('FINNHUB_API_KEY', '').strip()   # GitHub secret; never written to the site
 _av_calls = {'n': 0, 'last': 0.0}
 
 def _get(url, timeout=25):
@@ -222,12 +223,18 @@ def build_calendar(now, errors):
             if ff_lo is None or not (ff_lo <= d <= ff_hi): events.append(e)   # only where Forex Factory has no coverage
     try: events += nyse_days(now, start, end)
     except Exception as e: errors.append(f'nyse holidays: {e}')
-    ern, _ = cached('av_earnings', 24, earnings, errors)
+    ern, src = None, 'Alpha Vantage'
+    if FH_KEY:
+        ern, _ = cached('fh_earnings', 1, lambda: finnhub_earnings(now), errors, retry_hours=1); src = 'Finnhub'
+    if not ern:
+        ern, _ = cached('av_earnings', 24, earnings, errors); src = 'Alpha Vantage'
     for r in ern or []:
         when = {'pre-market': 'T08:00:00', 'post-market': 'T16:05:00'}.get((r.get('timing') or '').lower(), 'T12:00:00')
         events.append({'time': pd.Timestamp(r['date'] + when, tz='America/New_York').isoformat(), 'country': 'USD',
                        'title': f"{r['symbol']} earnings" + (f" (est. EPS {r['estimate']})" if r.get('estimate') else ''),
-                       'impact': 'Earnings', 'kind': 'earnings', 'source': 'Alpha Vantage', 'symbol': r['symbol'],
+                       'impact': 'Earnings', 'kind': 'earnings', 'source': src, 'symbol': r['symbol'],
+                       'forecast': None if r.get('estimate') is None else f"{float(r['estimate']):.2f}",
+                       'actual': None if r.get('actual') is None else f"{float(r['actual']):.2f}",
                        'timing': r.get('timing'), 'all_day': not r.get('timing')})
     # actual results + consensus: Nasdaq calendar, yesterday..today refreshed each run, later days 6h
     nq, et_now = [], now.tz_convert('America/New_York').normalize()
@@ -317,8 +324,25 @@ def rss(name, url):
         out.append({'title': title, 'url': g('link'), 'source': name, 'time': t, 'summary': summ, 'feed': via})
     return out[:15]
 
+def finnhub_news():
+    j = json.loads(_get('https://finnhub.io/api/v1/news?category=general&token=' + urllib.parse.quote(FH_KEY)))
+    if isinstance(j, dict): raise RuntimeError(j.get('error') or 'unexpected reply')
+    return [{'title': html.unescape(n.get('headline') or '').strip(), 'url': n.get('url'), 'source': (n.get('source') or 'Finnhub').strip(),
+             'time': pd.Timestamp(n['datetime'], unit='s', tz='UTC').isoformat() if n.get('datetime') else None,
+             'summary': _clean(n.get('summary'))} for n in j[:60] if n.get('headline')]
+
+def finnhub_earnings(now):
+    a, b = (now - pd.Timedelta(days=1)).date().isoformat(), (now + pd.Timedelta(days=8)).date().isoformat()
+    j = json.loads(_get(f'https://finnhub.io/api/v1/calendar/earnings?from={a}&to={b}&token=' + urllib.parse.quote(FH_KEY)))
+    hours = {'bmo': 'pre-market', 'amc': 'post-market'}
+    return [{'symbol': r['symbol'], 'name': r['symbol'], 'date': r.get('date'), 'estimate': r.get('epsEstimate'), 'actual': r.get('epsActual'),
+             'timing': hours.get(r.get('hour'))} for r in j.get('earningsCalendar', []) if r.get('symbol') in LARGE]
+
 def build_news(errors):
     items, failed = [], []
+    if FH_KEY:
+        try: items += finnhub_news()
+        except Exception as e: failed.append(f'Finnhub ({str(e)[:60]})')
     for name, url in RSS:
         try: items += rss(name, url)
         except Exception as e: failed.append(f'{name} ({str(e)[:60]})')
