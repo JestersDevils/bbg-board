@@ -338,6 +338,11 @@ def main(out):
         import events
         ev = events.build_all(NOW, ERRORS)
         try:
+            import cds
+            ev['cds'] = cds.build(ERRORS)
+        except Exception:
+            ERRORS.append('cds: ' + traceback.format_exc(limit=1))
+        try:
             import fedwatch
             fomc, _ = events.cached('fomc_schedule', 24, events.fomc_schedule, ERRORS)
             dates = sorted({pd.Timestamp(e['time']).tz_convert(ET).normalize() for e in (fomc or []) if e['title'].startswith('FOMC rate')})
@@ -350,7 +355,7 @@ def main(out):
     ny = sum(1 for q in quotes.values() if q.get('src') != 'Alpaca IEX')
     mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
     FEEDS = [('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'), ('Prices', 'alpaca_quotes', 'Alpaca IEX stock prices'),
-             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
+             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'alpaca_news', 'Alpaca / Benzinga news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
              ('Calendar', 'ff_thisweek', 'Forex Factory calendar'), ('Calendar', 'fomc_schedule', 'Fed FOMC calendar'), ('Calendar', 'bls_schedule', 'BLS release schedule')]

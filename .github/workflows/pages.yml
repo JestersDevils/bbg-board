@@ -63,6 +63,7 @@ jobs:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
           ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          MACROFINANCE_API_KEY: ${{ secrets.MACROFINANCE_API_KEY }}
           MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json
       - name: Keep last good snapshot

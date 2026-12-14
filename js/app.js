@@ -152,6 +152,7 @@
     renderFairValue(m.fairvalue !== undefined ? m.fairvalue : (state.extras || {}).fairvalue, m);
     if (!liveOnly) renderEvents(m.calendar ? m : state.extras || {});
     renderCrypto(m);
+    if (!liveOnly) renderCds(m);
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
@@ -484,6 +485,31 @@
         clearInterval(pullTimer); pullTimer = null; pullMsg('No new snapshot after 10 min — see the Actions tab on GitHub.', true); setTimeout(() => pullMsg(''), 20000);
       }
     }, 1000);
+  }
+
+  // ---------- CDS windows (snapshot: macrofinance.ai) ----------
+  function trendSvg(pts) {
+    const v = (pts || []).map((p) => p[1]).filter((x) => x != null);
+    if (v.length < 2) return '—';
+    const W = 120, H = 22, lo = Math.min(...v), hi = Math.max(...v), up = v[v.length - 1] >= v[0];
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'bb-spark', role: 'img', 'aria-label': 'CDS spread trend, ' + (up ? 'widening' : 'tightening') });
+    svg.append(svgEl('path', { fill: 'none', stroke: up ? '#ff4d4d' : '#3fe36b', 'stroke-width': 1.2,   // wider spread = more risk = red
+      d: v.map((x, i) => (i ? 'L' : 'M') + (i / (v.length - 1) * W).toFixed(1) + ',' + (H - 2 - (x - lo) / ((hi - lo) || 1) * (H - 4)).toFixed(1)).join('') }));
+    return svg;
+  }
+  function renderCds(m) {
+    const c = m.cds !== undefined ? m.cds : (state.extras || {}).cds;
+    const risk = (v) => (bad(v) || +v === 0 ? 'flat' : v > 0 ? 'dn' : 'up');            // widening is bad news
+    const cols = [{ f: 'name', cls: 'l sym' }, { f: 'tenor' }, { f: 'value_bp', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(1)), cls: 'surp' },
+      { f: 'chg_bp', fmt: fx.bp, cls: (r) => risk(r.chg_bp) }, { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) },
+      { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: (v) => (v ? fx.time(v) + ' ET' : '—') }];
+    const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'cds');
+    const why = feed ? (feed.ok === null ? 'Add the MACROFINANCE_API_KEY GitHub secret.' : feed.detail) : 'Waiting for the next data build.';
+    [['scds', c && c.sovereign], ['ccds', c && c.corporate]].forEach(([id, rows]) => {
+      fill($(id + '-rows'), rows, cols, state.loading ? 'Loading…' : 'CDS data not available yet: ' + why);
+      $(id + '-sub').textContent = rows && rows.length ? (c.source || 'macrofinance.ai') + ' · ' + rows.length + ' names' : '—';
+      $(id + '-note').textContent = 'Spread = annual cost of 5-year default protection in basis points. Red = widening (more perceived credit risk), green = tightening.' + (c && c.note ? ' ' + c.note : '');
+    });
   }
 
   // ---------- crypto (live from CoinGecko, snapshot as fallback) ----------
