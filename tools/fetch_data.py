@@ -266,9 +266,13 @@ def main(out):
     quotes = build_quotes(daily, intra)
     import eodhd
     if eodhd.key():
-        print('eodhd account:', eodhd.account())
+        acct = eodhd.account()
+        if acct: print(f"eodhd account: plan {acct['plan']}, {acct['used']} of {acct['limit']} calls used today")
         try:
-            n, used, det = eodhd.fill(quotes, GROUPS, Q, num); print('eodhd:', det); mark('eodhd', n > 0, det)
+            lim = eodhd.budget(acct, 999)
+            n, used, det = eodhd.fill(quotes, GROUPS, Q, num, lim if lim < 999 else None)
+            if acct: det += f" ({acct['plan']} plan: {acct['used'] + n} of {acct['limit']} calls today)"
+            print('eodhd:', det); mark('eodhd', n > 0 if lim else None, det)
         except Exception as e: ERRORS.append(f'eodhd quotes: {e}'); mark('eodhd', False, str(e)[:160])
     else: mark('eodhd', None, 'EODHD_API_KEY secret not set')
     try: openings = build_openings(daily, intra, clk, quotes)

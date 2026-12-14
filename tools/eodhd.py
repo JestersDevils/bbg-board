@@ -32,12 +32,23 @@ def _get(path, **params):
         raise RuntimeError(f'HTTP {e.code}: {body.strip()}') from None
 
 def account():
-    """Plan name and calls used/allowed today (no secrets)."""
+    """{'plan', 'used', 'limit'} for today (no secrets); {} if unavailable."""
     try:
         u = _get('/user')
-        return f"plan {u.get('subscriptionType', '?')}, {u.get('apiRequests', '?')} of {u.get('dailyRateLimit', '?')} calls used today"
+        return {'plan': u.get('subscriptionType', '?'), 'used': int(u.get('apiRequests') or 0), 'limit': int(u.get('dailyRateLimit') or 0)}
     except Exception as e:
-        return f'account info unavailable ({e})'
+        print(f'eodhd account info unavailable ({e})'); return {}
+
+def budget(acct, wanted, now=None):
+    """How many tickers this build may ask for: the calls left today spread over the builds left before the
+    daily reset (00:00 UTC, one build per ~5 min), at least 1 while any are left."""
+    import datetime as dt
+    if not acct or not acct.get('limit'): return wanted
+    left = acct['limit'] - acct['used'] - 2          # keep a little headroom
+    if left <= 0: return 0
+    now = now or dt.datetime.now(dt.timezone.utc)
+    builds_left = max(1, int((24 * 60 - (now.hour * 60 + now.minute)) / 5))
+    return min(wanted, max(1, left // builds_left))
 
 def realtime(tickers, chunk=15):
     out = {}
@@ -55,13 +66,15 @@ def _f(v):
     except (TypeError, ValueError):
         return None
 
-def fill(quotes, groups, meta, num):
+def fill(quotes, groups, meta, num, limit=None):
     """Overwrite quotes with EODHD values when they are newer than Yahoo's and agree with it (guards bad mappings).
     Returns (n_received, n_used, detail)."""
     import pandas as pd
     want = {y: e for y, e in MAP.items() if y in meta}
     for g in STOCK_GROUPS:
         for s in groups.get(g, []): want[s] = s + '.US'
+    if limit is not None: want = dict(list(want.items())[:limit])   # MAP order = priority (indices first)
+    if not want: return 0, 0, 'daily EODHD call limit reached; waiting for the reset at 00:00 UTC'
     rows = realtime(list(want.values()))
     used = 0
     for ysym, code in want.items():
@@ -73,7 +86,9 @@ def fill(quotes, groups, meta, num):
         q = quotes.get(ysym)
         if q and q.get('last'):
             if abs(last / q['last'] - 1) > (0.15 if code.endswith('.GBOND') else 0.05): continue   # different instrument / units
-            if q.get('time') and pd.Timestamp(q['time']) >= t: continue
+            qt = pd.Timestamp(q['time']) if q.get('time') else None
+            if qt is not None and qt.tzinfo is None: qt = qt.tz_localize('UTC')
+            if qt is not None and qt >= t: continue
         disp, name, kind = meta[ysym]
         new = dict(q or {'symbol': ysym, 'display': disp, 'name': name, 'kind': kind}, last=num(last), time=t.isoformat(), src='EODHD')
         if prev: new['prev_close'] = num(prev)
