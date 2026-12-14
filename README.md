@@ -128,6 +128,14 @@ are recalculated from each new futures price. The header shows each live source:
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
+### Optional secrets: EODHD_API_KEY, MACROFINANCE_API_KEY
+- **EODHD_API_KEY** (eodhd.com): newer quotes for the cash indices, DXY, FX, yields, mega-caps and sectors. The build
+  reads the plan's daily allowance and spreads the remaining calls over the day (a free plan allows 20 calls/day).
+- **MACROFINANCE_API_KEY** (macrofinance.ai, [API reference](https://macrofinance.ai/financial-data/api/)): fills the
+  Sovereign CDS and Mega-cap CDS windows from `/api/securities_movers?asset_class=credit`, refreshed once a day.
+  That table needs a MacroFinance trial or paid plan; on a free plan the FEEDS dialog shows the 403 and the build
+  asks again weekly. Calls are capped at `MACROFINANCE_MONTHLY_LIMIT` (default 45) a month.
+
 ### Optional secret: FINNHUB_API_KEY
 Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News
 and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's.
