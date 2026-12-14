@@ -32,11 +32,12 @@ jobs:
       - name: CDS source probe
         continue-on-error: true
         run: |
-          for u in "https://www.worldgovernmentbonds.com/robots.txt" "https://www.worldgovernmentbonds.com/sovereign-cds/" "https://www.worldgovernmentbonds.com/cds-historical-data/united-states/5-years/"; do
-            code=$(curl -s -o /tmp/p.html -w "%{http_code}" -A "markets-monitor (github.com/JestersDevils/bbg-board)" "$u"); echo "$code $u $(wc -c </tmp/p.html) bytes"
-          done
-          sed -n '1,40p' /tmp/robots.txt 2>/dev/null; curl -s -A "markets-monitor" https://www.worldgovernmentbonds.com/robots.txt | head -30
-          curl -s -A "markets-monitor" "https://www.worldgovernmentbonds.com/sovereign-cds/" | grep -oiE "(5 ?Years? CDS|CDS Value|Germany|Italy|Japan|United States)[^<]{0,60}" | head -12
+          A="markets-monitor (github.com/JestersDevils/bbg-board)"
+          echo "== robots"; curl -s -A "$A" https://www.worldgovernmentbonds.com/robots.txt
+          curl -s -A "$A" "https://www.worldgovernmentbonds.com/sovereign-cds/" -o cds.html
+          echo "== table/ajax hints"; grep -oiE "(admin-ajax[^\"' ]*|wp-json[^\"' ]*|data-[a-z-]*cds[^ >]*|<td[^>]*>[^<]{1,40}</td>)" cds.html | head -40
+          echo "== text sample"; sed -e 's/<[^>]*>/ /g' cds.html | tr -s ' \n' | grep -iE "cds|basis points|implied|default" | head -25
+          echo "== terms"; curl -s -A "$A" "https://www.worldgovernmentbonds.com/terms-of-use/" | sed -e 's/<[^>]*>/ /g' | tr -s ' \n' | grep -iE "scrap|automat|copy|reproduc|commercial|personal" | head -15
       - name: CORS preflight to Alpaca
         run: |
           for u in "https://data.alpaca.markets/v2/stocks/snapshots?symbols=SPY" "https://paper-api.alpaca.markets/v2/clock"; do
