@@ -264,6 +264,12 @@ def main(out):
     daily = download(syms, period='10d', interval='1d')
     intra = download(syms, period='5d', interval='5m', prepost=True)
     quotes = build_quotes(daily, intra)
+    import itick
+    if itick.key():
+        try:
+            n, used, det = itick.fill(quotes, Q, num); print('itick:', det); mark('itick', n > 0, det)
+        except Exception as e: ERRORS.append(f'itick quotes: {e}'); mark('itick', False, str(e)[:160])
+    else: mark('itick', None, 'ITICK_API_KEY secret not set')
     import eodhd
     if eodhd.key():
         acct = eodhd.account()
@@ -319,9 +325,9 @@ def main(out):
             ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
-    ny = sum(1 for q in quotes.values() if q.get('src') != 'EODHD')
+    ny = sum(1 for q in quotes.values() if q.get('src') not in ('EODHD', 'iTick'))
     mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
-    FEEDS = [('Prices', 'eodhd', 'EODHD real-time quotes'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
+    FEEDS = [('Prices', 'itick', 'iTick real-time quotes'), ('Prices', 'eodhd', 'EODHD real-time quotes'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
              ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),

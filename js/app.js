@@ -623,7 +623,7 @@
   }
   function renderFeeds() {
     const rows = feedRows();
-    const stock = rows.filter((r) => /EODHD|Yahoo|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
+    const stock = rows.filter((r) => /iTick|EODHD|Yahoo|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
     const worst = (rs) => (rs.some((r) => r.st === 'bad') ? 'bad' : rs.some((r) => r.st === 'warn') ? 'warn' : rs.length ? 'ok' : 'off');
     const others = rows.filter((r) => !stock.includes(r) && r.st !== 'off');
     $('feeds-dots').replaceChildren(dot(worst(stock)), dot(worst(others)));

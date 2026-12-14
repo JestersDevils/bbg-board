@@ -64,6 +64,7 @@ jobs:
           MACROFINANCE_API_KEY: ${{ secrets.MACROFINANCE_API_KEY }}
           MACROFINANCE_MONTHLY_LIMIT: ${{ vars.MACROFINANCE_MONTHLY_LIMIT }}
           EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+          ITICK_API_KEY: ${{ secrets.ITICK_API_KEY }}
           MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json
       - name: Keep last good snapshot
