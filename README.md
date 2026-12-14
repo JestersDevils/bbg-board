@@ -145,7 +145,9 @@ are recalculated from each new futures price. The header shows each live source:
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
-### Optional secret: FINNHUB_API_KEY
+### Optional secrets: FINNHUB_API_KEY, ALPACA_KEY_ID, ALPACA_SECRET_KEY
 Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News
-and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's. The key stays on
-GitHub; the page never receives it.
+and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's.
+With the two Alpaca secrets (a free Alpaca account's API key ID and secret), it adds Alpaca's Benzinga market news and
+fills US stock/ETF prices from Alpaca's IEX feed when they're newer than Yahoo's. Secrets stay on GitHub; the page
+never receives them. (For tick-by-tick streaming in the browser, enter keys in ⚙ SETTINGS on that device.)

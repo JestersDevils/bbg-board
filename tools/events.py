@@ -324,6 +324,14 @@ def rss(name, url):
         out.append({'title': title, 'url': g('link'), 'source': name, 'time': t, 'summary': summ, 'feed': via})
     return out[:15]
 
+def alpaca_news():
+    req = urllib.request.Request('https://data.alpaca.markets/v1beta1/news?limit=50&sort=desc&exclude_contentless=true',
+                                 headers={'APCA-API-KEY-ID': os.environ['ALPACA_KEY_ID'].strip(), 'APCA-API-SECRET-KEY': os.environ['ALPACA_SECRET_KEY'].strip(), 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=20) as r: j = json.load(r)
+    return [{'title': html.unescape(n.get('headline') or '').strip(), 'url': n.get('url'), 'source': (n.get('source') or 'Benzinga').title() + ' (Alpaca)',
+             'time': n.get('created_at'), 'summary': _clean(n.get('summary')), 'symbols': (n.get('symbols') or [])[:6]}
+            for n in j.get('news', []) if n.get('headline') and n.get('url')]
+
 def finnhub_news():
     j = json.loads(_get('https://finnhub.io/api/v1/news?category=general&token=' + urllib.parse.quote(FH_KEY)))
     if isinstance(j, dict): raise RuntimeError(j.get('error') or 'unexpected reply')
@@ -343,6 +351,9 @@ def build_news(errors):
     if FH_KEY:
         try: items += finnhub_news()
         except Exception as e: failed.append(f'Finnhub ({str(e)[:60]})')
+    if os.environ.get('ALPACA_KEY_ID') and os.environ.get('ALPACA_SECRET_KEY'):
+        try: items += alpaca_news()
+        except Exception as e: failed.append(f'Alpaca/Benzinga ({str(e)[:60]})')
     for name, url in RSS:
         try: items += rss(name, url)
         except Exception as e: failed.append(f'{name} ({str(e)[:60]})')
