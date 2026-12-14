@@ -69,9 +69,11 @@ window.MM_LIVE = (() => {
           return r.json();
         }));
         const q = Object.assign({}, ...res.map((j) => j.quotes || {}));
+        const srcs = [...new Set(res.flatMap((j) => (j.source || 'Yahoo').split(' + ')))].join(' + ');
+        const iterr = res.map((j) => j.errors && j.errors.itick).find(Boolean);
         let n = 0;
         Object.entries(q).forEach(([sym, d]) => { if (d && d.last != null) { n++; tick(sym, Object.assign({ src: 'Yahoo' }, d)); } });
-        setStatus('markets', n ? 'live' : 'error', n ? `Yahoo via proxy · every ${sec}s` : 'proxy returned no quotes');
+        setStatus('markets', n ? (iterr ? 'connecting' : 'live') : 'error', n ? `${srcs} via relay · every ${sec}s` + (iterr ? ` · iTick: ${iterr.slice(0, 80)}` : '') : 'relay returned no quotes');
       } catch (e) { setStatus('markets', 'error', 'live proxy: ' + e.message); }
       busy = false;
     };

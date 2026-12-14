@@ -3,50 +3,60 @@
 // secret), so this relays them. Setup: see "Cloudflare Worker setup" in the README.
 //
 // Sources:
-//   iTick (itick.org): real-time quotes, used first. Needs the secret ITICK_API_KEY (Worker → Settings →
-//     Variables and Secrets). Free plan: 5 calls a minute, so the Worker fetches all iTick quotes at most once per
-//     ITICK_REFRESH_SEC (default 60) and serves every screen from that cached copy.
+//   iTick (itick.org): real-time quotes, used first for the symbols it refreshes. Needs the secret ITICK_API_KEY
+//     (Worker → Settings → Variables and Secrets).
 //   Yahoo Finance chart API: everything iTick doesn't cover or didn't return.
 //
-// Optional plain-text variables: ITICK_HOST (default https://api-free.itick.org; use https://api.itick.org on a
-// paid plan), ITICK_REFRESH_SEC (default 60; e.g. 5 on a paid plan).
+// Optional plain-text variables: ITICK_HOST (default https://api-free.itick.org; https://api.itick.org on a paid
+// plan), ITICK_SYMBOLS (comma-separated app symbols, e.g. ES=F,NQ=F,YM=F,RTY=F,CL=F,GC=F), ITICK_CALLS (calls per
+// round, default 5) and ITICK_REFRESH_SEC (seconds between rounds, default 60).
 
 const ALLOW_ORIGINS = ['https://jestersdevils.github.io', 'http://localhost:8080'];   // add your own if you host elsewhere
 
-// [type, region, {app symbol: iTick code}] -- one iTick call each, most important first (free plan: 5 a minute)
-const ITICK_BATCHES = [
-  ['future', 'US', { 'ES=F': 'ES', 'NQ=F': 'NQ', 'YM=F': 'YM', 'RTY=F': 'RTY', 'CL=F': 'CL', 'GC=F': 'GC', 'NG=F': 'NG', 'HG=F': 'HG', 'SI=F': 'SI', 'ZN=F': 'ZN' }],
-  ['indices', 'GB', { '^GSPC': 'SPX', '^NDX': 'NDX', '^DJI': 'DJI', '^RUT': 'RUT', '^VIX': 'VIX', 'DX-Y.NYB': 'DXY' }],
-  ['forex', 'GB', { 'EURUSD=X': 'EURUSD', 'JPY=X': 'USDJPY', 'GBPUSD=X': 'GBPUSD', 'CAD=X': 'USDCAD', 'CHF=X': 'USDCHF', 'CNY=X': 'USDCNY', 'MXN=X': 'USDMXN', 'AUDUSD=X': 'AUDUSD' }],
-  ['stock', 'US', { AAPL: 'AAPL', MSFT: 'MSFT', NVDA: 'NVDA', AMZN: 'AMZN', GOOGL: 'GOOGL', META: 'META', AVGO: 'AVGO', TSLA: 'TSLA' }],
-  ['future', 'US', { 'ZB=F': 'ZB', 'RB=F': 'RB', 'HO=F': 'HO', 'PL=F': 'PL', 'ZC=F': 'ZC', 'ZW=F': 'ZW', 'ZS=F': 'ZS', 'BZ=F': 'BZ' }],
-];
+// App symbol -> [type, region, iTick code]. The free plan allows single-instrument quotes only, 5 calls a minute,
+// so the Worker refreshes ITICK_SYMBOLS (default: the first 5 below) in rotation, at most ITICK_CALLS (default 5)
+// calls per ITICK_REFRESH_SEC (default 60), and serves every screen from that cached copy.
+const ITICK = {
+  'ES=F': ['future', 'US', 'ES'], 'NQ=F': ['future', 'US', 'NQ'], 'YM=F': ['future', 'US', 'YM'], 'RTY=F': ['future', 'US', 'RTY'],
+  'CL=F': ['future', 'US', 'CL'], 'GC=F': ['future', 'US', 'GC'], 'NG=F': ['future', 'US', 'NG'], 'HG=F': ['future', 'US', 'HG'],
+  'SI=F': ['future', 'US', 'SI'], 'ZN=F': ['future', 'US', 'ZN'], 'ZB=F': ['future', 'US', 'ZB'], 'RB=F': ['future', 'US', 'RB'],
+  'HO=F': ['future', 'US', 'HO'], 'PL=F': ['future', 'US', 'PL'], 'ZC=F': ['future', 'US', 'ZC'], 'ZW=F': ['future', 'US', 'ZW'], 'ZS=F': ['future', 'US', 'ZS'],
+  'EURUSD=X': ['forex', 'GB', 'EURUSD'], 'JPY=X': ['forex', 'GB', 'USDJPY'], 'GBPUSD=X': ['forex', 'GB', 'GBPUSD'], 'CAD=X': ['forex', 'GB', 'USDCAD'],
+  'CHF=X': ['forex', 'GB', 'USDCHF'], 'AUDUSD=X': ['forex', 'GB', 'AUDUSD'],
+  AAPL: ['stock', 'US', 'AAPL'], MSFT: ['stock', 'US', 'MSFT'], NVDA: ['stock', 'US', 'NVDA'], AMZN: ['stock', 'US', 'AMZN'],
+  GOOGL: ['stock', 'US', 'GOOGL'], META: ['stock', 'US', 'META'], AVGO: ['stock', 'US', 'AVGO'], TSLA: ['stock', 'US', 'TSLA'],
+};
+const ITICK_DEFAULT = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', 'CL=F'];
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
 
 async function itickAll(env, ctx) {
-  const refresh = Math.max(5, Number(env.ITICK_REFRESH_SEC) || 60);
-  const cache = caches.default, ck = new Request('https://itick-cache.internal/quotes-v1');
+  const refresh = Math.max(5, Number(env.ITICK_REFRESH_SEC) || 60), calls = Math.max(1, Number(env.ITICK_CALLS) || 5);
+  const list = (env.ITICK_SYMBOLS ? env.ITICK_SYMBOLS.split(',').map((s) => s.trim()) : ITICK_DEFAULT).filter((s) => ITICK[s]);
+  const cache = caches.default, ck = new Request('https://itick-cache.internal/quotes-v2');
   const hit = await cache.match(ck);
-  if (hit) { const j = await hit.json(); if (Date.now() - j.at < refresh * 1000) return j; }
+  const st = hit ? await hit.json() : { at: 0, quotes: {}, fetched: {}, errors: [] };
+  if (Date.now() - st.at < refresh * 1000) return st;
+  st.at = Date.now();                                            // claim this round before fetching (fewer duplicate rounds)
+  await cache.put(ck, new Response(JSON.stringify(st), { headers: { 'Cache-Control': 'max-age=86400' } }));
   const host = (env.ITICK_HOST || 'https://api-free.itick.org').replace(/\/+$/, '');
-  const quotes = {}, errors = [];
-  await Promise.all(ITICK_BATCHES.map(async ([type, region, map]) => {
+  const due = list.slice().sort((a, b) => (st.fetched[a] || 0) - (st.fetched[b] || 0)).slice(0, calls);   // oldest first
+  st.errors = [];
+  await Promise.all(due.map(async (sym) => {
+    const [type, region, code] = ITICK[sym];
     try {
-      const r = await fetch(`${host}/${type}/quotes?region=${region}&codes=${Object.values(map).join(',')}`, { headers: { accept: 'application/json', token: env.ITICK_API_KEY } });
+      const r = await fetch(`${host}/${type}/quote?region=${region}&code=${code}`, { headers: { accept: 'application/json', token: env.ITICK_API_KEY } });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || (j.code !== 0 && j.code !== undefined)) throw new Error(`HTTP ${r.status} ${(j.msg || j.message || '').toString().slice(0, 80)}`);
-      const data = j.data || {};
-      for (const [sym, code] of Object.entries(map)) {
-        const d = data[code]; if (!d || !num(d.ld) || !num(d.t)) continue;
-        const t = num(d.t) > 1e11 ? num(d.t) : num(d.t) * 1000;
-        quotes[sym] = { last: num(d.ld), time: new Date(t).toISOString(), open: num(d.o), high: num(d.h), low: num(d.l), prev_close: num(d.p), src: 'iTick' };
-      }
-    } catch (e) { errors.push(`${type}: ${e.message}`); }
+      const d = j.data || {};
+      st.fetched[sym] = Date.now();
+      if (!num(d.ld) || !num(d.t)) return;
+      const t = num(d.t) > 1e11 ? num(d.t) : num(d.t) * 1000;
+      st.quotes[sym] = { last: num(d.ld), time: new Date(t).toISOString(), open: num(d.o), high: num(d.h), low: num(d.l), prev_close: num(d.p), src: 'iTick' };
+    } catch (e) { st.errors.push(`${code}: ${e.message}`); }
   }));
-  const out = { at: Date.now(), quotes, errors };
-  ctx.waitUntil(cache.put(ck, new Response(JSON.stringify(out), { headers: { 'Cache-Control': 'max-age=3600' } })));
-  return out;
+  ctx.waitUntil(cache.put(ck, new Response(JSON.stringify(st), { headers: { 'Cache-Control': 'max-age=86400' } })));
+  return st;
 }
 
 async function yahoo(sym) {
@@ -72,8 +82,9 @@ export default {
       try { it = await itickAll(env, ctx); sources.push('iTick'); if (it.errors.length) errors.itick = it.errors.join('; '); }
       catch (e) { errors.itick = e.message; }
     }
-    const rest = syms.filter((s) => !(it && it.quotes[s]));
-    syms.forEach((s) => { if (it && it.quotes[s]) quotes[s] = it.quotes[s]; });
+    const fresh = (s) => it && it.quotes[s] && Date.now() - (it.fetched[s] || 0) < 15 * 60000;   // stale iTick → Yahoo
+    const rest = syms.filter((s) => !fresh(s));
+    syms.forEach((s) => { if (fresh(s)) quotes[s] = it.quotes[s]; });
     const yq = rest.slice(0, 40);                         // free plan: at most 50 outbound requests per call
     if (yq.length) sources.push('Yahoo');
     await Promise.all(yq.map((s) => yahoo(s).then((q) => { quotes[s] = q; }, (e) => { errors[s] = e.message; })));
