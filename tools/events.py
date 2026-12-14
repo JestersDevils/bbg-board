@@ -330,12 +330,11 @@ def rss(name, url):
     return out[:15]
 
 def alpaca_news():
-    req = urllib.request.Request('https://data.alpaca.markets/v1beta1/news?limit=50&sort=desc&exclude_contentless=true',
-                                 headers={'APCA-API-KEY-ID': os.environ['ALPACA_KEY_ID'].strip(), 'APCA-API-SECRET-KEY': os.environ['ALPACA_SECRET_KEY'].strip(), 'Accept': 'application/json'})
-    with urllib.request.urlopen(req, timeout=20) as r: j = json.load(r)
+    from alpaca_data import alpaca_get     # shares the venue detection with the price backfill
+    j = alpaca_get('/v1beta1/news?limit=50&sort=desc&exclude_contentless=true')
     return [{'title': html.unescape(n.get('headline') or '').strip(), 'url': n.get('url'), 'source': (n.get('source') or 'Benzinga').title() + ' (Alpaca)',
              'time': n.get('created_at'), 'summary': _clean(n.get('summary')), 'symbols': (n.get('symbols') or [])[:6]}
-            for n in j.get('news', []) if n.get('headline') and n.get('url')]
+            for n in (j or {}).get('news', []) if n.get('headline') and n.get('url')]
 
 def finnhub_news():
     j = json.loads(_get('https://finnhub.io/api/v1/news?category=general&token=' + urllib.parse.quote(FH_KEY)))

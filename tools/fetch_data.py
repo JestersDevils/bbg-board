@@ -233,26 +233,7 @@ def build_fairvalue(openings, quotes, clk):
             'method': 'Fair value = cash index x (T-bill rate - dividend yield) x days to expiry / 360 (contract matched from the observed basis). Premium = futures - cash; '
                       'futures above cash + fair value point to a higher open. With the cash market closed, FV-implied open = futures / (1 + carry).'}
 
-# ---- Alpaca (optional secrets ALPACA_KEY_ID / ALPACA_SECRET_KEY): backup prices for US stocks & ETFs ----
-def alpaca_get(path):
-    kid, sec = os.environ.get('ALPACA_KEY_ID', '').strip(), os.environ.get('ALPACA_SECRET_KEY', '').strip()
-    if not (kid and sec): return None
-    req = urllib.request.Request('https://data.alpaca.markets' + path, headers={'APCA-API-KEY-ID': kid, 'APCA-API-SECRET-KEY': sec, 'Accept': 'application/json'})
-    with urllib.request.urlopen(req, timeout=20) as r: return json.load(r)
-
-def alpaca_hint():
-    """Explain a rejected key pair without revealing it: shape of the values and which Alpaca account accepts them."""
-    kid, sec = os.environ.get('ALPACA_KEY_ID', ''), os.environ.get('ALPACA_SECRET_KEY', '')
-    k, c = kid.strip(), sec.strip()
-    bits = [f'key id {len(k)} chars starting {k[:2]!r}', f'secret {len(c)} chars']
-    if kid != k or sec != c: bits.append('values had spaces/newlines (trimmed)')
-    if k[:2] not in ('PK', 'AK'): bits.append('key IDs normally start PK (paper) or AK (live) - secrets swapped?')
-    for name, host in (('paper', 'paper-api.alpaca.markets'), ('live', 'api.alpaca.markets')):
-        try:
-            req = urllib.request.Request(f'https://{host}/v2/account', headers={'APCA-API-KEY-ID': k, 'APCA-API-SECRET-KEY': c})
-            with urllib.request.urlopen(req, timeout=15) as r: bits.append(f'{name} account: accepted ({r.status})')
-        except Exception as e: bits.append(f'{name} account: {getattr(e, "code", e)}')
-    return ' [' + '; '.join(bits) + ']'
+from alpaca_data import alpaca_get, alpaca_hint
 
 def alpaca_fill(quotes):
     """Fill US stock/ETF quotes Yahoo missed (or that are older) from Alpaca's free IEX snapshots."""
@@ -306,7 +287,7 @@ def main(out):
     quotes = build_quotes(daily, intra)
     try: alpaca_fill(quotes)
     except Exception as e:
-        hint = alpaca_hint() if '401' in str(e) or '403' in str(e) else ''
+        hint = alpaca_hint() if 'rejected' in str(e) or '401' in str(e) or '403' in str(e) else ''
         ERRORS.append(f'alpaca quotes: {e}{hint}'); mark('alpaca_quotes', False, f'{e}{hint}')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))

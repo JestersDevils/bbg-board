@@ -26,7 +26,8 @@ window.MM_API = (() => {
     const qs = new URLSearchParams(params || {}).toString();
     const base = useProxy()
       ? (kind === 'data' ? 'proxy/data' : 'proxy/trade')
-      : (kind === 'data' ? 'https://data.alpaca.markets' : s.env === 'live' ? 'https://api.alpaca.markets' : 'https://paper-api.alpaca.markets');
+      : (kind === 'data' ? (s.env === 'sandbox' ? 'https://data.sandbox.alpaca.markets' : 'https://data.alpaca.markets')
+        : s.env === 'live' ? 'https://api.alpaca.markets' : s.env === 'sandbox' ? 'https://broker-api.sandbox.alpaca.markets' : 'https://paper-api.alpaca.markets');
     const headers = { Accept: 'application/json' };
     if (s.keyId && s.secret) { headers['APCA-API-KEY-ID'] = s.keyId; headers['APCA-API-SECRET-KEY'] = s.secret; }
     if (useProxy()) headers['X-Alpaca-Env'] = s.env;

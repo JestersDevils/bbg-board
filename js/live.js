@@ -57,9 +57,9 @@ window.MM_LIVE = (() => {
   }
 
   // ---- Alpaca (stocks/ETFs, IEX) ----
-  function alpaca(keyId, secret, stocks) {
+  function alpaca(keyId, secret, stocks, env) {
     const syms = stocks.slice(0, 30);                     // free plan: 30 symbols, 1 connection
-    ws('stocks', 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
+    ws('stocks', env === 'sandbox' ? 'wss://stream.data.sandbox.alpaca.markets/v2/iex' : 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
       (Array.isArray(msgs) ? msgs : [msgs]).forEach((m) => {
         if (m.T === 'success' && m.msg === 'connected') s.send(JSON.stringify({ action: 'auth', key: keyId, secret }));
         else if (m.T === 'success' && m.msg === 'authenticated') { s.send(JSON.stringify({ action: 'subscribe', trades: syms })); setStatus('stocks', 'live', 'Alpaca IEX (waiting for trades)'); }
@@ -103,7 +103,7 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
-    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks);
+    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks, s.env);
     if (o.proxyBase) {
       // without a streaming stock feed, the relay also polls the stocks/ETFs (Yahoo's US stock quotes are real time)
       const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey || (s.keyId && s.secret) ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);

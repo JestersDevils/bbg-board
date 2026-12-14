@@ -327,7 +327,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
       <div class="alpaca-only bb-form">
       <label>API key ID<input name="keyId" autocomplete="off" spellcheck="false"></label>
       <label>API secret key<input name="secret" type="password" autocomplete="off" spellcheck="false"></label>
-      <label>Account<select name="env"><option value="paper">Paper</option><option value="live">Live</option></select></label>
+      <label>Account<select name="env"><option value="paper">Paper</option><option value="sandbox">Sandbox / demo (Broker API)</option><option value="live">Live</option></select></label>
       <label>Quote feed<select name="feed"><option value="delayed_sip">Consolidated, 15-min delayed (free)</option><option value="iex">IEX real-time (free, partial volume)</option><option value="sip">SIP real-time (paid plan)</option></select></label>
       <label>Intraday chart feed<select name="intradayFeed"><option value="iex">IEX real-time (free)</option><option value="sip">SIP (paid plan)</option></select></label>
       <label>Connection<select name="mode"><option value="auto">Auto (local server if present)</option><option value="direct">Direct to Alpaca</option><option value="proxy">Local server</option></select></label>
@@ -441,7 +441,8 @@ window.MM_API = (() => {
     const qs = new URLSearchParams(params || {}).toString();
     const base = useProxy()
       ? (kind === 'data' ? 'proxy/data' : 'proxy/trade')
-      : (kind === 'data' ? 'https://data.alpaca.markets' : s.env === 'live' ? 'https://api.alpaca.markets' : 'https://paper-api.alpaca.markets');
+      : (kind === 'data' ? (s.env === 'sandbox' ? 'https://data.sandbox.alpaca.markets' : 'https://data.alpaca.markets')
+        : s.env === 'live' ? 'https://api.alpaca.markets' : s.env === 'sandbox' ? 'https://broker-api.sandbox.alpaca.markets' : 'https://paper-api.alpaca.markets');
     const headers = { Accept: 'application/json' };
     if (s.keyId && s.secret) { headers['APCA-API-KEY-ID'] = s.keyId; headers['APCA-API-SECRET-KEY'] = s.secret; }
     if (useProxy()) headers['X-Alpaca-Env'] = s.env;
@@ -710,9 +711,9 @@ window.MM_LIVE = (() => {
   }
 
   // ---- Alpaca (stocks/ETFs, IEX) ----
-  function alpaca(keyId, secret, stocks) {
+  function alpaca(keyId, secret, stocks, env) {
     const syms = stocks.slice(0, 30);                     // free plan: 30 symbols, 1 connection
-    ws('stocks', 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
+    ws('stocks', env === 'sandbox' ? 'wss://stream.data.sandbox.alpaca.markets/v2/iex' : 'wss://stream.data.alpaca.markets/v2/iex', () => {}, (msgs, s) => {
       (Array.isArray(msgs) ? msgs : [msgs]).forEach((m) => {
         if (m.T === 'success' && m.msg === 'connected') s.send(JSON.stringify({ action: 'auth', key: keyId, secret }));
         else if (m.T === 'success' && m.msg === 'authenticated') { s.send(JSON.stringify({ action: 'subscribe', trades: syms })); setStatus('stocks', 'live', 'Alpaca IEX (waiting for trades)'); }
@@ -756,7 +757,7 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
-    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks);
+    else if (s.keyId && s.secret) alpaca(s.keyId, s.secret, stocks, s.env);
     if (o.proxyBase) {
       // without a streaming stock feed, the relay also polls the stocks/ETFs (Yahoo's US stock quotes are real time)
       const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey || (s.keyId && s.secret) ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
