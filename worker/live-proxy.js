@@ -30,15 +30,23 @@ const ITICK_DEFAULT = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', 'CL=F'];
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
 
-async function itickAll(env, ctx) {
-  const refresh = Math.max(5, Number(env.ITICK_REFRESH_SEC) || 60), calls = Math.max(1, Number(env.ITICK_CALLS) || 5);
-  const list = (env.ITICK_SYMBOLS ? env.ITICK_SYMBOLS.split(',').map((s) => s.trim()) : ITICK_DEFAULT).filter((s) => ITICK[s]);
-  const cache = caches.default, ck = new Request('https://itick-cache.internal/quotes-v2');
-  const hit = await cache.match(ck);
-  const st = hit ? await hit.json() : { at: 0, quotes: {}, fetched: {}, errors: [] };
-  if (Date.now() - st.at < refresh * 1000) return st;
-  st.at = Date.now();                                            // claim this round before fetching (fewer duplicate rounds)
-  await cache.put(ck, new Response(JSON.stringify(st), { headers: { 'Cache-Control': 'max-age=86400' } }));
+// iTick state lives in the Worker's memory: Cloudflare's Cache API does nothing on *.workers.dev addresses. One
+// round at a time (inflight); a 429 (rate limit) pauses iTick for a full interval.
+const ST = { at: 0, quotes: {}, fetched: {}, errors: [], inflight: null };
+const itickList = (env) => (env.ITICK_SYMBOLS ? env.ITICK_SYMBOLS.split(',').map((s) => s.trim()) : ITICK_DEFAULT).filter((s) => ITICK[s]);
+
+async function itickAll(env) {
+  const refresh = Math.max(5, Number(env.ITICK_REFRESH_SEC) || 60);
+  if (ST.inflight) { await ST.inflight; return ST; }
+  if (Date.now() - ST.at < refresh * 1000) return ST;
+  ST.at = Date.now();
+  ST.inflight = itickRound(env).finally(() => { ST.inflight = null; });
+  await ST.inflight;
+  return ST;
+}
+
+async function itickRound(env) {
+  const st = ST, calls = Math.max(1, Number(env.ITICK_CALLS) || 5), list = itickList(env);
   const host = (env.ITICK_HOST || 'https://api-free.itick.org').replace(/\/+$/, '');
   const due = list.slice().sort((a, b) => (st.fetched[a] || 0) - (st.fetched[b] || 0)).slice(0, calls);   // oldest first
   st.errors = [];
@@ -55,8 +63,6 @@ async function itickAll(env, ctx) {
       st.quotes[sym] = { last: num(d.ld), time: new Date(t).toISOString(), open: num(d.o), high: num(d.h), low: num(d.l), prev_close: num(d.p), src: 'iTick' };
     } catch (e) { st.errors.push(`${code}: ${e.message}`); }
   }));
-  ctx.waitUntil(cache.put(ck, new Response(JSON.stringify(st), { headers: { 'Cache-Control': 'max-age=86400' } })));
-  return st;
 }
 
 async function yahoo(sym) {
@@ -78,8 +84,8 @@ export default {
     const syms = [...new Set((u.searchParams.get('symbols') || '').split(',').map((s) => s.trim()).filter((s) => /^[\w^=.\-]{1,20}$/.test(s)))].slice(0, 120);
     const quotes = {}, errors = {}, sources = [];
     let it = null;
-    if (env.ITICK_API_KEY) {
-      try { it = await itickAll(env, ctx); sources.push('iTick'); if (it.errors.length) errors.itick = it.errors.join('; '); }
+    if (env.ITICK_API_KEY && syms.some((s) => itickList(env).includes(s))) {
+      try { it = await itickAll(env); sources.push('iTick'); if (it.errors.length) errors.itick = it.errors.join('; '); }
       catch (e) { errors.itick = e.message; }
     }
     const fresh = (s) => it && it.quotes[s] && Date.now() - (it.fetched[s] || 0) < 15 * 60000;   // stale iTick → Yahoo
@@ -88,6 +94,6 @@ export default {
     const yq = rest.slice(0, 40);                         // free plan: at most 50 outbound requests per call
     if (yq.length) sources.push('Yahoo');
     await Promise.all(yq.map((s) => yahoo(s).then((q) => { quotes[s] = q; }, (e) => { errors[s] = e.message; })));
-    return new Response(JSON.stringify({ quotes, errors, source: sources.join(' + ') || 'none', itick_age_s: it ? Math.round((Date.now() - it.at) / 1000) : null }), { headers: cors });
+    return new Response(JSON.stringify({ quotes, errors, source: sources.join(' + ') || 'none', itick_round_age_s: it ? Math.round((Date.now() - it.at) / 1000) : null }), { headers: cors });
   },
 };
