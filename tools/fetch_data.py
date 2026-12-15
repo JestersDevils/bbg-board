@@ -342,6 +342,8 @@ def main(out):
             'delay_note': 'Snapshot rebuilt every 5 min Sun 5pm–Fri 5pm ET (30 min otherwise); exchange data may lag 10–15 min',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,
             'curve': curve, 'fairvalue': fairvalue, 'feeds': feeds, 'errors': ERRORS}
+    me = data.get('massive_economy') or {}
+    print('massive_economy:', 'none' if not me else f"funding rows {len(((me.get('funding') or {}).get('rows')) or [])}, economy series {len(me.get('economy') or [])}, saved {me.get('saved')}")
     if not quotes:   # never replace a good snapshot with an empty one
         print('no market data fetched; keeping the previous snapshot. First errors: ' + '; '.join(ERRORS[:3])[:400], file=sys.stderr)
         sys.exit(2)
