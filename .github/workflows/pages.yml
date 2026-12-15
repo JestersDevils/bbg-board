@@ -63,7 +63,7 @@ jobs:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           MACROFINANCE_API_KEY: ${{ secrets.MACROFINANCE_API_KEY }}
           MACROFINANCE_MONTHLY_LIMIT: ${{ vars.MACROFINANCE_MONTHLY_LIMIT }}
-          EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
           ITICK_API_KEY: ${{ secrets.ITICK_API_KEY }}
           ITICK_BUILD_SYMBOLS: ${{ vars.ITICK_BUILD_SYMBOLS }}
           MM_CACHE_DIR: .cache

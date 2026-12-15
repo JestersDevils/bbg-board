@@ -5,7 +5,8 @@ Sources (each optional; failures are reported, never fatal):
   * NYSE holidays/early closes: pandas_market_calendars.
   * Alpha Vantage (needs ALPHAVANTAGE_API_KEY; free key = 25 calls/day, so results are cached):
       EARNINGS_CALENDAR (daily),  [NEWS_SENTIMENT is premium-only, so news comes from RSS]
-      CPI / UNEMPLOYMENT / NONFARM_PAYROLL / RETAIL_SALES / FEDERAL_FUNDS_RATE / REAL_GDP (daily).
+      NONFARM_PAYROLL / RETAIL_SALES / REAL_GDP (daily; CPI / UNEMPLOYMENT / FEDERAL_FUNDS_RATE only without Massive).
+  * Massive (needs MASSIVE_API_KEY): CPI, core CPI, PCE, core PCE, unemployment, wages, job openings, fed funds (daily).
   * Headlines: CNBC, Financial Times, New York Times, WSJ, MarketWatch, Yahoo Finance, Federal Reserve RSS;
     AP and Reuters via Google News search RSS (neither publishes public RSS).
 """
@@ -270,28 +271,63 @@ def build_calendar(now, errors):
             'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the Nasdaq economic calendar and the Fed FOMC calendar. Actuals for released data: Nasdaq economic calendar when reachable, else official series via Alpha Vantage (CPI, payrolls, unemployment, GDP); compared with the forecast. Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
 
 # ---------------- latest US data (Alpha Vantage) ----------------
-def indicators():
+def av_indicators(skip=()):
+    """Alpha Vantage series not already covered (by Massive)."""
+    out, failed = [], []
+    def add(name, value, unit, date, prev, note):
+        out.append({'name': name, 'value': round(value, 2), 'unit': unit, 'date': date, 'prev': None if prev is None else round(prev, 2), 'note': note})
     def series(fn, **kw):
         j = av(dict({'function': fn}, **kw))
         d = [(x['date'], float(x['value'])) for x in j.get('data', []) if x.get('value') not in ('.', '', None)]
         if not d: raise RuntimeError(f'{fn}: empty')
-        return d, j.get('unit')
-    out = []
-    def add(name, value, unit, date, prev, note):
-        out.append({'name': name, 'value': round(value, 2), 'unit': unit, 'date': date, 'prev': None if prev is None else round(prev, 2), 'note': note})
-    d, _ = series('CPI', interval='monthly')
-    if len(d) > 13: add('CPI inflation (YoY)', (d[0][1] / d[12][1] - 1) * 100, '%', d[0][0], (d[1][1] / d[13][1] - 1) * 100, 'BLS CPI-U, all items')
-    d, _ = series('UNEMPLOYMENT')
-    add('Unemployment rate', d[0][1], '%', d[0][0], d[1][1], 'BLS')
-    d, _ = series('NONFARM_PAYROLL')
-    if len(d) > 2: add('Nonfarm payrolls (change)', d[0][1] - d[1][1], 'K', d[0][0], d[1][1] - d[2][1], 'BLS, thousands')
-    d, _ = series('RETAIL_SALES')
-    if len(d) > 2: add('Retail sales (MoM)', (d[0][1] / d[1][1] - 1) * 100, '%', d[0][0], (d[1][1] / d[2][1] - 1) * 100, 'Census')
-    d, _ = series('FEDERAL_FUNDS_RATE', interval='monthly')
-    add('Fed funds effective rate', d[0][1], '%', d[0][0], d[1][1], 'Monthly average')
-    d, _ = series('REAL_GDP', interval='quarterly')
-    if len(d) > 2: add('Real GDP (QoQ, annualized)', ((d[0][1] / d[1][1]) ** 4 - 1) * 100, '%', d[0][0], ((d[1][1] / d[2][1]) ** 4 - 1) * 100, 'BEA')
-    return out
+        return d
+    def cpi():
+        d = series('CPI', interval='monthly')
+        if len(d) > 13: add('CPI inflation (YoY)', (d[0][1] / d[12][1] - 1) * 100, '%', d[0][0], (d[1][1] / d[13][1] - 1) * 100, 'BLS CPI-U, all items')
+    def unemp():
+        d = series('UNEMPLOYMENT'); add('Unemployment rate', d[0][1], '%', d[0][0], d[1][1], 'BLS')
+    def nfp():
+        d = series('NONFARM_PAYROLL')
+        if len(d) > 2: add('Nonfarm payrolls (change)', d[0][1] - d[1][1], 'K', d[0][0], d[1][1] - d[2][1], 'BLS, thousands')
+    def retail():
+        d = series('RETAIL_SALES')
+        if len(d) > 2: add('Retail sales (MoM)', (d[0][1] / d[1][1] - 1) * 100, '%', d[0][0], (d[1][1] / d[2][1] - 1) * 100, 'Census')
+    def ff():
+        d = series('FEDERAL_FUNDS_RATE', interval='monthly'); add('Fed funds effective rate', d[0][1], '%', d[0][0], d[1][1], 'Monthly average')
+    def gdp():
+        d = series('REAL_GDP', interval='quarterly')
+        if len(d) > 2: add('Real GDP (QoQ, annualized)', ((d[0][1] / d[1][1]) ** 4 - 1) * 100, '%', d[0][0], ((d[1][1] / d[2][1]) ** 4 - 1) * 100, 'BEA')
+    for name, f in (('CPI inflation (YoY)', cpi), ('Unemployment rate', unemp), ('Nonfarm payrolls (change)', nfp),
+                    ('Retail sales (MoM)', retail), ('Fed funds effective rate', ff), ('Real GDP (QoQ, annualized)', gdp)):
+        if name in skip: continue
+        try: f()
+        except Exception as e: failed.append(f'{name}: {str(e)[:80]}')
+    return out, failed
+
+ORDER = ['CPI inflation (YoY)', 'Core CPI (YoY)', 'PCE inflation (YoY)', 'Core PCE (YoY)', 'Unemployment rate', 'Nonfarm payrolls (change)',
+         'Avg hourly earnings (YoY)', 'Job openings (JOLTS)', 'Retail sales (MoM)', 'Real GDP (QoQ, annualized)', 'Fed funds effective rate', 'Fed funds target range']
+
+def indicators():
+    """Massive (/fed/v1) for inflation, labour and the fed funds rate; Alpha Vantage for payrolls, retail sales and GDP
+    (and for anything Massive could not give)."""
+    import massive
+    items = []
+    if massive.key():
+        try:
+            items = massive.indicators()
+            for i in items: i['src'] = 'Massive'
+            mark('massive_econ', True, f'{len(items)} series')
+        except Exception as e: mark('massive_econ', False, str(e)[:160]); print('massive economic data:', e)
+    else: mark('massive_econ', None, 'MASSIVE_API_KEY secret not set')
+    if AV_KEY:
+        extra, failed = av_indicators({i['name'] for i in items})
+        for i in extra: i['src'] = 'Alpha Vantage'
+        items += extra
+        mark('av_indicators', bool(extra) or not failed, f'{len(extra)} series' + ('; failed ' + '; '.join(failed) if failed else ''))
+    else: mark('av_indicators', None, 'ALPHAVANTAGE_API_KEY secret not set')
+    if not items: raise RuntimeError('no economic data (needs MASSIVE_API_KEY and/or ALPHAVANTAGE_API_KEY)')
+    items.sort(key=lambda i: ORDER.index(i['name']) if i['name'] in ORDER else 99)
+    return items
 
 # ---------------- news ----------------
 def _clean(s, n=280):
@@ -389,19 +425,19 @@ def av_actuals(events, items, now):
             if it and re.search(pat, e['title'], re.I):
                 lag = (pd.Timestamp(e['time']).tz_convert(None) - pd.Timestamp(it['date'])).days
                 if 0 < lag <= (190 if 'GDP' in name else 55):
-                    e['actual'] = fmt(it['value']); e['actual_src'] = 'Alpha Vantage (official series)'; add_surprise(e)
+                    e['actual'] = fmt(it['value']); e['actual_src'] = (it.get('src') or 'Alpha Vantage') + ' (official series)'; add_surprise(e)
                 break
 
 def build_all(now, errors):
     out = {'calendar': build_calendar(now, errors), 'news': build_news(errors)}
     ttl = 24
     try:
-        old = json.load(open(os.path.join(CACHE, 'av_indicators.json')))
+        old = json.load(open(os.path.join(CACHE, 'econ_indicators.json')))
         if old.get('saved') and _released_since(out['calendar']['events'], now, old['saved']): ttl = 0
     except Exception: pass
-    data, saved = cached('av_indicators', ttl, indicators, errors)
+    data, saved = cached('econ_indicators', ttl, indicators, errors)
     av_actuals(out['calendar']['events'], data, now)
     out['indicators'] = {'items': data or [], 'saved': pd.Timestamp(saved, unit='s', tz='UTC').isoformat() if saved else None,
-                         'source': 'Alpha Vantage economic indicators (BLS, BEA, Census, Federal Reserve)'}
+                         'source': ' + '.join(sorted({i.get('src') or 'Alpha Vantage' for i in data or []})) + ' economic data (BLS, BEA, Census, Federal Reserve)'}
     out['av'] = {'key_present': bool(AV_KEY), 'calls_this_run': _av_calls['n']}
     return out

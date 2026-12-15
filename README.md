@@ -17,7 +17,7 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 ## Calendar, news and US data
 - **Economic calendar (past day + next 7 days):** the [Forex Factory](https://www.forexfactory.com/calendar) calendar for the current week, with impact, forecast and previous values. Days beyond that week come from the official [BLS release schedule](https://www.bls.gov/schedule/news_release/) and the [Fed FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm). Large-cap **earnings dates** come from Alpha Vantage, plus **NYSE holidays and early closes**. You can filter by region, impact, earnings and holidays.
 - **Top news:** RSS from CNBC, Financial Times, New York Times, Wall Street Journal, MarketWatch, Yahoo Finance and the Federal Reserve. AP and Reuters come through Google News search, because neither offers public RSS. Headlines are merged, de-duplicated, sorted newest first and filterable by source, and link to the publisher (FT, WSJ and NYT may need a subscription). Alpha Vantage's news endpoint is premium-only, so it isn't used.
-- **Latest US economic data (Alpha Vantage):** CPI YoY, unemployment, payrolls change, retail sales MoM, fed funds and real GDP.
+- **Latest US economic data:** from Massive (`MASSIVE_API_KEY`): CPI and core CPI YoY, PCE and core PCE YoY, unemployment, average hourly earnings YoY, JOLTS job openings, the effective fed funds rate and the target range. From Alpha Vantage: payrolls change, retail sales MoM and real GDP. Alpha Vantage also covers CPI, unemployment and fed funds when there is no Massive key.
 
 ### Alpha Vantage key (one-time)
 The key must **not** go in the code, because this repo is public. Store it as a repository secret:
@@ -55,7 +55,8 @@ js/settings.js        browser settings + local-server detection
 js/app.js             rendering, settings, refresh
 js/providers/snapshot.js   reads the free market.json snapshot
 tools/fetch_data.py   builds market.json (Yahoo via yfinance, U.S. Treasury, NYSE calendar)
-tools/events.py       calendar, earnings, US data, news (Forex Factory, Alpha Vantage, RSS)
+tools/events.py       calendar, earnings, US data, news (Forex Factory, Massive, Alpha Vantage, RSS)
+tools/massive.py      Massive futures settlements + economic data
 tools/requirements.txt  Python packages for fetch_data.py
 manifest.webmanifest  PWA manifest      sw.js  offline app shell
 .github/workflows/pages.yml     builds data + deploys Pages (every 10 min)
@@ -128,13 +129,15 @@ are recalculated from each new futures price. The header shows each live source:
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
-### Optional secrets: ITICK_API_KEY, EODHD_API_KEY, MACROFINANCE_API_KEY
+### Optional secrets: ITICK_API_KEY, MASSIVE_API_KEY, MACROFINANCE_API_KEY
 - **ITICK_API_KEY** (itick.org, free plan on `api-free.itick.org`): used by the Cloudflare Worker; the build only
   calls iTick if the `ITICK_BUILD_SYMBOLS` repository variable lists symbols (e.g. `ES=F,NQ=F,CL=F`). For live quotes on the website, put the
   same key in the Cloudflare Worker: see [docs/cloudflare-worker-setup.md](docs/cloudflare-worker-setup.md).
 
-- **EODHD_API_KEY** (eodhd.com): newer quotes for the cash indices, DXY, FX, yields, mega-caps and sectors. The build
-  reads the plan's daily allowance and spreads the remaining calls over the day (a free plan allows 20 calls/day).
+- **MASSIVE_API_KEY** (massive.com, formerly Polygon.io; the free Basic plan is enough): official CME **settlement prices**
+  for ES, NQ, YM and RTY, used as the previous close for the day's change (the FEEDS dialog shows the contract and session).
+  It also supplies the economic data listed above. The plan allows 5 calls a minute, so the build spaces its calls 12.5 s apart.
+  It caches settlements for 3 hours and economic data for a day, or until a covered release comes out.
 - **MACROFINANCE_API_KEY** (macrofinance.ai, [API reference](https://macrofinance.ai/financial-data/api/)): fills the
   Sovereign CDS and Mega-cap CDS windows from `/api/securities_movers?asset_class=credit`, refreshed once a day.
   That table needs a MacroFinance trial or paid plan; on a free plan the FEEDS dialog shows the 403 and the build

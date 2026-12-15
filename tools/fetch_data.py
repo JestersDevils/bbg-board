@@ -270,17 +270,18 @@ def main(out):
             n, used, det = itick.fill(quotes, Q, num); print('itick:', det); mark('itick', (n > 0) if 'turned off' not in det else None, det)
         except Exception as e: ERRORS.append(f'itick quotes: {e}'); mark('itick', False, str(e)[:160])
     else: mark('itick', None, 'ITICK_API_KEY secret not set')
-    import eodhd
-    if eodhd.key():
-        acct = eodhd.account()
-        if acct: print(f"eodhd account: plan {acct['plan']}, {acct['used']} of {acct['limit']} calls used today")
+    import massive
+    if massive.key():
         try:
-            lim = eodhd.budget(acct, 999)
-            n, used, det = eodhd.fill(quotes, GROUPS, Q, num, lim if lim < 999 else None)
-            if acct: det += f" ({acct['plan']} plan: {acct['used'] + n} of {acct['limit']} calls today)"
-            print('eodhd:', det); mark('eodhd', n > 0 if lim else None, det)
-        except Exception as e: ERRORS.append(f'eodhd quotes: {e}'); mark('eodhd', False, str(e)[:160])
-    else: mark('eodhd', None, 'EODHD_API_KEY secret not set')
+            sys.path.insert(0, __import__('os').path.dirname(__file__))
+            import events
+            now_et = NOW.tz_convert(ET).to_pydatetime()
+            data, _ = events.cached('massive_futures', 3, lambda: massive.settlements(now_et), ERRORS, retry_hours=1)
+            done = massive.apply_settlements(quotes, data, now_et, num)
+            det = ('settlements: ' + ', '.join(done)) if done else 'no settlement matched the Yahoo contract'
+            print('massive:', det); mark('massive', bool(done), det)
+        except Exception as e: ERRORS.append(f'massive futures: {e}'); mark('massive', False, str(e)[:160])
+    else: mark('massive', None, 'MASSIVE_API_KEY secret not set')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
     try: fairvalue = build_fairvalue(openings, quotes, clk)
@@ -325,12 +326,13 @@ def main(out):
             ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
-    ny = sum(1 for q in quotes.values() if q.get('src') not in ('EODHD', 'iTick'))
+    ny = sum(1 for q in quotes.values() if q.get('src') != 'iTick')
     mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
-    FEEDS = [('Prices', 'itick', 'iTick real-time quotes'), ('Prices', 'eodhd', 'EODHD real-time quotes'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
+    FEEDS = [('Prices', 'itick', 'iTick real-time quotes'), ('Prices', 'massive', 'Massive futures settlements'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
              ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
-             ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
+             ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'econ_indicators', 'Economic data (cache)'), ('Calendar', 'massive_econ', 'Massive economic data'),
+             ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
              ('Calendar', 'ff_thisweek', 'Forex Factory calendar'), ('Calendar', 'fomc_schedule', 'Fed FOMC calendar'), ('Calendar', 'bls_schedule', 'BLS release schedule')]
     nq = [k for k in STATUS if k.startswith('nasdaq_')]
     if nq: mark('nasdaq', any(STATUS[k]['ok'] for k in nq), next((STATUS[k]['detail'] for k in nq if not STATUS[k]['ok']), 'ok'), max(STATUS[k]['at'] or 0 for k in nq))
