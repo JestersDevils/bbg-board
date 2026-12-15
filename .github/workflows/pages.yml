@@ -66,6 +66,7 @@ jobs:
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
           ITICK_API_KEY: ${{ secrets.ITICK_API_KEY }}
           ITICK_BUILD_SYMBOLS: ${{ vars.ITICK_BUILD_SYMBOLS }}
+          BLS_CONTACT_EMAIL: ${{ secrets.BLS_CONTACT_EMAIL }}
           MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json
       - name: Keep last good snapshot

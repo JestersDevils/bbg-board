@@ -11,15 +11,23 @@ window.MM_LIVE = (() => {
   const tick = (sym, d) => st.onTick && st.onTick(sym, d);
 
   function ws(key, url, onOpen, onMsg) {
-    let sock, retry = 0, closed = false;
+    let sock, retry = 0, refused = 0, closed = false;
     const connect = () => {
       if (closed) return;
-      setStatus(key, 'connecting');
+      if (refused < 3) setStatus(key, 'connecting');
       try { sock = new WebSocket(url); } catch (e) { setStatus(key, 'error', e.message); return; }
-      sock.onopen = () => { retry = 0; onOpen(sock); };
+      let opened = false;
+      sock.onopen = () => { opened = true; retry = 0; refused = 0; onOpen(sock); };
       sock.onmessage = (ev) => { try { onMsg(JSON.parse(ev.data), sock); } catch (e) { /* ignore malformed frame */ } };
-      sock.onerror = () => setStatus(key, 'error', 'connection error');
-      sock.onclose = () => { if (closed) return; setStatus(key, 'reconnecting'); setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++)); };
+      sock.onerror = () => { if (refused < 3) setStatus(key, 'error', 'connection error'); };
+      sock.onclose = () => {
+        if (closed) return;
+        if (!opened) refused++;
+        const stuck = refused >= 3;   // never got in: retry slowly and say why
+        if (stuck) setStatus(key, 'error', 'connection refused: check the API key, or close other tabs/devices using it');
+        else setStatus(key, 'reconnecting');
+        setTimeout(connect, Math.min(stuck ? 300000 : 30000, 1000 * 2 ** retry++));
+      };
     };
     connect();
     const h = { close() { closed = true; try { sock && sock.close(); } catch (e) { /* already closed */ } } };
@@ -59,10 +67,11 @@ window.MM_LIVE = (() => {
   function yahooPoll(base, symbols, sec) {
     const b = base.replace(/\/+$/, ''), url = /\/live$/.test(b) ? b : b + '/live';
     let busy = false;
-    const chunks = []; for (let i = 0; i < symbols.length; i += 40) chunks.push(symbols.slice(i, i + 40));   // Cloudflare free: <50 lookups/request
     const run = async () => {
       if (busy || document.hidden) return; busy = true;
       try {
+        const list = symbols(), chunks = [];
+        for (let i = 0; i < list.length; i += 40) chunks.push(list.slice(i, i + 40));   // Cloudflare free: <50 lookups/request
         const res = await Promise.all(chunks.map(async (c) => {
           const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'symbols=' + encodeURIComponent(c.join(',')), { cache: 'no-store' });
           if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -92,9 +101,13 @@ window.MM_LIVE = (() => {
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
     if (o.proxyBase) {
-      // without a streaming stock feed, the relay also polls the stocks/ETFs (Yahoo's US stock quotes are real time)
-      const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(s.finnhubKey ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
-      if (ys.length) yahooPoll(o.proxyBase, [...new Set(ys)].slice(0, 120), Math.max(5, +s.livePollSec || 15));
+      // whenever the stock stream is not up (no key, or refused), the relay polls the stocks/ETFs too
+      const pick = () => {
+        const streaming = st.sources.stocks && st.sources.stocks.state === 'live';
+        const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(streaming ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
+        return [...new Set(ys)].slice(0, 120);
+      };
+      if (pick().length) yahooPoll(o.proxyBase, pick, Math.max(5, +s.livePollSec || 15));
     }
   }
   return { start, stop, get sources() { return st.sources; } };

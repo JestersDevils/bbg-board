@@ -102,8 +102,23 @@ def nyse_days(now, start, end):
 # Official US schedules, used for days the Forex Factory week doesn't cover.
 BLS_IMPACT = [(r'Employment Situation|Consumer Price Index', 'High'),
               (r'Producer Price Index|Job Openings|Employment Cost Index|Real Earnings|Productivity', 'Medium')]
+BLS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bls.ics')   # optional saved copy of the official file
+def bls_text():
+    """BLS may block automated clients that give no way to contact the owner, so send BLS_CONTACT_EMAIL (a secret).
+    If the download still fails, use tools/bls.ics when it is there."""
+    contact = os.environ.get('BLS_CONTACT_EMAIL', '').strip()
+    agent = f'bbg-board markets-monitor ({contact})' if contact else UA['User-Agent']
+    try:
+        req = urllib.request.Request('https://www.bls.gov/schedule/news_release/bls.ics', headers={'User-Agent': agent})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return r.read().decode('utf-8', 'replace')
+    except Exception:
+        if not os.path.exists(BLS_FILE): raise
+        with open(BLS_FILE, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+
 def bls_schedule():
-    txt = _get('https://www.bls.gov/schedule/news_release/bls.ics')
+    txt = bls_text()
     out = []
     for block in txt.split('BEGIN:VEVENT')[1:]:
         lines = block.replace('\r\n ', '').replace('\n ', '').splitlines()
@@ -158,7 +173,7 @@ def nasdaq_day(day):
     """Nasdaq economic calendar for one date: actual, consensus and previous per release (times are GMT)."""
     req = urllib.request.Request(f'https://api.nasdaq.com/api/calendar/economicevents?date={day}',
                                  headers=dict(UA, Accept='application/json'))
-    with urllib.request.urlopen(req, timeout=8) as r: j = json.loads(r.read().decode('utf-8', 'replace'))
+    with urllib.request.urlopen(req, timeout=20) as r: j = json.loads(r.read().decode('utf-8', 'replace'))
     rows = ((j.get('data') or {}).get('rows')) or []
     out = []
     for r in rows:
@@ -244,12 +259,14 @@ def build_calendar(now, errors):
                        'timing': r.get('timing'), 'all_day': not r.get('timing')})
     # actual results + consensus: Nasdaq calendar, yesterday..today refreshed each run, later days 6h
     nq, et_now = [], now.tz_convert('America/New_York').normalize()
+    failed = 0
     for i in range(-1, 8):
         day = (et_now + pd.Timedelta(days=i)).date().isoformat()
         n_err = len(errors)
-        data, _ = cached('nasdaq_' + day, 0.15 if i <= 0 else 6, lambda d=day: nasdaq_day(d), errors, retry_hours=6)
+        data, _ = cached('nasdaq_' + day, 0.15 if i <= 0 else 6, lambda d=day: nasdaq_day(d), errors, retry_hours=1)
         nq += data or []
-        if len(errors) > n_err: break          # source down or refusing automated clients: don't hammer it
+        failed = failed + 1 if len(errors) > n_err else 0
+        if failed >= 2: break                  # two days in a row: source down or refusing us, don't hammer it
     have = {(e.get('country'), pd.Timestamp(e['time']).tz_convert('America/New_York').date()) for e in events if e.get('kind') in (None, 'econ') and e.get('time')}
     events = merge_actuals(events, nq)
     for r in nq:   # US releases on days no other source covers (e.g. beyond the Forex Factory week)
