@@ -6,7 +6,7 @@ import worker from '../worker/live-proxy.js';
 const store = new Map();
 const kv = { get: async (k, t) => (store.has(k) ? (t === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null), put: async (k, v) => { store.set(k, v); } };
 const env = { ITICK_KV: kv, DATA_TASKS_PER_RUN: '20' };
-for (const k of ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY']) if (process.env[k]) env[k] = process.env[k];
+for (const k of ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY']) if (process.env[k]) env[k] = process.env[k];
 const waits = [];
 const t0 = Date.now();
 await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
@@ -26,8 +26,8 @@ if (s.indicators) console.log('indicators:', s.indicators.data.items.map((i) => 
 if (s.cds) { const c = s.cds.data; console.log('cds: sovereign', c.sovereign.map((x) => `${x.code} ${x.value_bp} 1w ${x.chg_1w_bp} 1m ${x.chg_1m_bp}`).join(', '));
   console.log('cds: spreads', c.spreads.map((x) => `${x.name.slice(0, 28)} ${x.value_bp}`).join(', '));
   console.log('cds: default probs', ((c.default_probabilities || {}).rows || []).map((x) => `${x.bucket} ${JSON.stringify(x.horizons)}`).join(', ')); }
-const leak = ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'].filter((k) => env[k] && JSON.stringify(j).includes(env[k]));
+const leak = ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'].filter((k) => env[k] && JSON.stringify(j).includes(env[k]));
 console.log(leak.length ? 'KEY LEAK in /data: ' + leak.join(', ') : 'no key appears in /data');
-const q = await worker.fetch(new Request('https://worker.example/?symbols=ES=F,%5EVIX'), env, {});
-console.log('live quotes:', JSON.stringify(Object.fromEntries(Object.entries((await q.json()).quotes).map(([k, v]) => [k, v.last]))));
+const q = await (await worker.fetch(new Request('https://worker.example/?symbols=ES=F,NQ=F,YM=F,RTY=F,CL=F,%5EVIX'), env, {})).json();
+console.log('live quotes:', JSON.stringify(Object.fromEntries(Object.entries(q.quotes).map(([k, v]) => [k, `${v.last} ${v.src}`]))), 'errors:', JSON.stringify(q.errors));
 if (leak.length) process.exit(1);

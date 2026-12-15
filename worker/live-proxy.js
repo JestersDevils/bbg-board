@@ -81,7 +81,10 @@ async function itickRound(env, st) {
       if (!res.ok || (j.code !== 0 && j.code !== undefined)) throw new Error(`HTTP ${res.status} ${(j.msg || j.message || '').toString().slice(0, 80)}`);
       const d = j.data || {};
       st.fetched[sym] = Date.now();
-      if (!num(d.ld) || !num(d.t)) continue;
+      if (!num(d.ld) || !num(d.t)) {                       // answered, but no price: say so instead of skipping silently
+        st.errors.push(`${code}: no price in reply (` + (Object.keys(d).length ? 'fields ' + Object.keys(d).slice(0, 12).join(',') : 'data ' + JSON.stringify(j.data).slice(0, 60)) + ')');
+        continue;
+      }
       const t = num(d.t) > 1e11 ? num(d.t) : num(d.t) * 1000;
       st.quotes[sym] = { last: num(d.ld), time: new Date(t).toISOString(), open: num(d.o), high: num(d.h), low: num(d.l), prev_close: num(d.p), src: 'iTick' };
     } catch (e) {
