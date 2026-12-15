@@ -111,9 +111,11 @@ def bls_text():
     try:
         req = urllib.request.Request('https://www.bls.gov/schedule/news_release/bls.ics', headers={'User-Agent': agent})
         with urllib.request.urlopen(req, timeout=25) as r:
-            return r.read().decode('utf-8', 'replace')
-    except Exception:
+            txt = r.read().decode('utf-8', 'replace')
+        print('bls schedule: downloaded from bls.gov'); return txt
+    except Exception as e:
         if not os.path.exists(BLS_FILE): raise
+        print(f'bls schedule: download failed ({str(e)[:80]}); using the saved tools/bls.ics')
         with open(BLS_FILE, encoding='utf-8', errors='replace') as fh:
             return fh.read()
 
@@ -189,7 +191,8 @@ def build_calendar(now, errors):
     ff_days = {pd.Timestamp(e['time']).tz_convert('America/New_York').date() for e in events if e.get('time')}
     ff_lo, ff_hi = (min(ff_days), max(ff_days)) if ff_days else (None, None)
     for name, fn in (('bls_schedule', bls_schedule), ('fomc_schedule', fomc_schedule)):
-        data, _ = cached(name, 24, fn, errors)
+        # with a saved tools/bls.ics the BLS fetch can't fail, so don't wait out an earlier failure
+        data, _ = cached(name, 24, fn, errors, retry_hours=0 if name == 'bls_schedule' and os.path.exists(BLS_FILE) else 6)
         for e in data or []:
             d = pd.Timestamp(e['time']).tz_convert('America/New_York').date()
             if ff_lo is None or not (ff_lo <= d <= ff_hi): events.append(e)   # only where Forex Factory has no coverage
