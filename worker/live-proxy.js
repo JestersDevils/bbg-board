@@ -438,7 +438,9 @@ async function massiveEconomy(env, st) {   // 5 calls: within the free plan's 5 
 // Alpha Vantage: the indicators Massive doesn't have (payrolls, retail sales, GDP)
 // ================================================================================================
 async function alphaVantage(env, st) {
+  let calls = 0;
   const av = async (params) => {
+    if (calls++) await sleep(15000);          // the free key refuses calls sent back to back (and allows 5 a minute)
     const j = await get('https://www.alphavantage.co/query?' + new URLSearchParams({ ...params, apikey: env.ALPHAVANTAGE_API_KEY }), { timeout: 40000 });
     const msg = j.Information || j.Note || j['Error Message'];
     if (msg && Object.keys(j).length === 1) throw new Error(String(msg).slice(0, 140));
