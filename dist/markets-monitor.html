@@ -170,6 +170,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
     <span class="bb-actions">
       <button id="btn-refresh" title="Refresh now">⟳ REFRESH</button>
       <button id="btn-windows" title="Add, close and reorder windows">▦ WINDOWS</button>
+      <button id="btn-full" title="Full screen (F)">⛶ FULL SCREEN</button>
       <button id="btn-settings" title="Settings">⚙ SETTINGS</button>
     </span>
   </header>
@@ -758,6 +759,21 @@ window.MM_LIVE = (() => {
     L = { order: [], closed: [], wide: {}, custom: L.custom }; save(); apply(); list(); relayout();
   });
   $('btn-windows').addEventListener('click', () => openManager(null));
+  // full screen: whole dashboard (button or F key); iPhone Safari has no Fullscreen API, so say how instead
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const fsBtn = $('btn-full');
+  function toggleFull() {
+    const d = document.documentElement;
+    if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (d.requestFullscreen || d.webkitRequestFullscreen) Promise.resolve((d.requestFullscreen || d.webkitRequestFullscreen).call(d)).catch((e) => toast('Full screen was blocked: ' + e.message, true));
+    else toast('This browser has no full-screen mode: use Share → Add to Home Screen to run the dashboard full screen.', true);
+  }
+  const fsLabel = () => { fsBtn.textContent = fsEl() ? '⛶ EXIT FULL SCREEN' : '⛶ FULL SCREEN'; setTimeout(relayout, 100); };
+  fsBtn.addEventListener('click', toggleFull);
+  document.addEventListener('fullscreenchange', fsLabel); document.addEventListener('webkitfullscreenchange', fsLabel);
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) toggleFull();
+  });
   $('w-copy').addEventListener('click', async () => {
     const link = location.origin + location.pathname + '#layout=' + encode();
     try { await navigator.clipboard.writeText(link); toast('Layout link copied ✓ — open it on another device to use this layout'); }
