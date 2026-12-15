@@ -462,7 +462,7 @@
     }, 1000);
   }
 
-  // ---------- CDS windows (snapshot: macrofinance.ai) ----------
+  // ---------- credit windows (snapshot: Eulerpool) ----------
   function trendSvg(pts) {
     const v = (pts || []).map((p) => p[1]).filter((x) => x != null);
     if (v.length < 2) return '—';
@@ -480,7 +480,7 @@
     const fd = (id) => feeds.find((f) => f.id === id);
     const why = (id, secret) => { const f = fd(id); return f ? (f.ok === null ? `add the ${secret} GitHub secret.` : f.detail) : 'waiting for the next data build.'; };
     const day = (v) => (v ? (/T/.test(v) ? fx.time(v) + ' ET' : fx.date(String(v).slice(0, 10))) : '—');
-    // sovereign: Eulerpool default spreads (MacroFinance CDS alongside where quoted)
+    // sovereign: Eulerpool country risk
     const sov = c && c.sovereign, epSov = c && c.sovereign_source;
     const crpBasis = c && c.sovereign_basis === 'country_risk_premium';
     $('scds-vh').textContent = crpBasis ? 'Country risk prem. (bp)' : 'Default spread (bp)';
@@ -489,18 +489,15 @@
       fill($('scds-rows'), sov, [{ f: 'name', cls: 'l sym' }, { f: 'rating', cls: 'l' }, { f: 'value_bp', fmt: (v, r) => (bad(v) ? r.missing || '—' : bpv(v)), cls: 'surp' },
         { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) },
         crpBasis ? { f: 'erp_pct', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(2) + '%') } : { f: 'crp_bp', fmt: bpv },
-        { f: 'cds_bp', fmt: bpv, cls: 'nm' }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }]);
-      $('scds-sub').textContent = 'Eulerpool country risk' + (sov.some((r) => r.cds_bp != null) ? ' + MacroFinance CDS' : '');
+        { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }]);
+      $('scds-sub').textContent = 'Eulerpool country risk';
       $('scds-note').textContent = (crpBasis
         ? 'Country risk premium = the sovereign default spread for the country\'s rating, scaled up for equity-market risk (Damodaran method, updated weekly); 0 for Aaa countries. Equity risk premium = mature-market premium + country risk premium. Eulerpool does not publish the raw default spread.'
         : 'Default spread = the extra yield a country pays for its credit risk, set from its rating (Damodaran method, updated weekly). Country risk premium = default spread scaled for equity risk.') +
-        ' 5Y CDS = traded CDS where MacroFinance quotes it. Red = widening, green = tightening.';
+        ' Red = widening, green = tightening.';
     } else {
-      fill($('scds-rows'), sov, [{ f: 'name', cls: 'l sym' }, { f: 'tenor', cls: 'l' }, { f: 'value_bp', fmt: bpv, cls: 'surp' }, { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) },
-        { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { f: 'x', fmt: () => '—' }, { f: 'x', fmt: () => '—' }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }],
-        state.loading ? 'Loading…' : 'Sovereign spreads not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
-      $('scds-sub').textContent = sov && sov.length ? 'MacroFinance CDS' : '—';
-      $('scds-note').textContent = 'Spread = annual cost of 5-year default protection in basis points. Red = widening, green = tightening.';
+      fill($('scds-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8], state.loading ? 'Loading…' : 'Sovereign spreads not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+      $('scds-sub').textContent = '—'; $('scds-note').textContent = '';
     }
     // corporate: credit spread indices, default probabilities, single-name CDS
     fill($('cspr-rows'), c && c.spreads, [{ f: 'name', cls: 'l sym' }, { f: 'value_bp', fmt: bpv, cls: 'surp' }, { f: 'chg_bp', fmt: fx.bp, cls: (r) => risk(r.chg_bp) },
@@ -513,15 +510,10 @@
     fill($('cpd-rows'), rows, [{ f: 'bucket', cls: 'l sym' }, { f: 'spread_bp', fmt: bpv }, ...hz.map((h) => ({ f: 'horizons', fmt: (o) => (o && o[h] != null ? o[h].toFixed(2) + '%' : '—'), cls: 'surp' }))],
       state.loading ? 'Loading…' : 'Default probabilities not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
     $('cpd-title').textContent = 'Implied default probabilities' + (dp ? ` · cumulative, ${Math.round((dp.recovery || 0.4) * 100)}% recovery` : '');
-    const corp = c && c.corporate;
-    fill($('ccds-rows'), corp, [{ f: 'name', cls: 'l sym' }, { f: 'tenor' }, { f: 'value_bp', fmt: bpv, cls: 'surp' },
-      { f: 'chg_bp', fmt: fx.bp, cls: (r) => risk(r.chg_bp) }, { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) },
-      { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: (v) => (v ? fx.time(v) + ' ET' : '—') }],
-      state.loading ? 'Loading…' : 'Single-name CDS not available: ' + why('cds', 'MACROFINANCE_API_KEY'));
-    $('ccds-sub').textContent = [c && c.spreads && c.spreads.length ? 'Eulerpool' : '', corp && corp.length ? 'MacroFinance' : ''].filter(Boolean).join(' + ') || '—';
+    $('ccds-sub').textContent = c && c.spreads && c.spreads.length ? 'Eulerpool' : '—';
     $('ccds-note').textContent = 'Credit spreads = extra yield on corporate bonds over Treasuries (ICE BofA option-adjusted spreads and Moody\'s Baa/Aaa, via FRED). ' +
       'Default probabilities are implied from those spreads with a constant hazard rate: P(default by t) = 1 − exp(−spread ÷ (1 − recovery) × t). ' +
-      'Single names: 5Y CDS where MacroFinance quotes it. Red = widening (more credit risk), green = tightening.' + (c && c.note ? ' ' + c.note : '');
+      'Red = widening (more credit risk), green = tightening.';
   }
 
   // ---------- funding conditions + full economy (Massive /fed/v1) ----------

@@ -132,7 +132,7 @@ are recalculated from each new futures price. The header shows each live source:
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
-### Optional secrets: ITICK_API_KEY, MASSIVE_API_KEY, EULERPOOL_API_KEY, MACROFINANCE_API_KEY
+### Optional secrets: ITICK_API_KEY, MASSIVE_API_KEY, EULERPOOL_API_KEY
 - **ITICK_API_KEY** (itick.org, free plan on `api-free.itick.org`): used by the Cloudflare Worker; the build only
   calls iTick if the `ITICK_BUILD_SYMBOLS` repository variable lists symbols (e.g. `ES=F,NQ=F,CL=F`). For live quotes on the website, put the
   same key in the Cloudflare Worker: see [docs/cloudflare-worker-setup.md](docs/cloudflare-worker-setup.md).
@@ -145,16 +145,7 @@ can't read Yahoo directly (no CORS), which is why futures/indices need the relay
   - **Sovereign Credit:** G10 default spreads, ratings and country risk premiums from `/api/1/macro/country-risk`, which uses the Damodaran method and updates weekly.
   - **Corporate Credit:** corporate credit spread indices from `/api/1/macro/credit-spreads` (ICE BofA OAS and Moody's Baa/Aaa, via FRED), plus implied default probabilities by credit bucket from `/api/1/fixed-income/default-probabilities`.
 
-  The build keeps its own history, for 1W/1M changes and trend lines. MacroFinance's traded 5Y CDS still appear where it quotes them.
-- **MACROFINANCE_API_KEY** (macrofinance.ai, [API reference](https://macrofinance.ai/financial-data/api/)): fills the
-  Sovereign CDS and Mega-cap CDS windows from `/api/securities_movers?asset_class=credit`, refreshed once a day.
-  That table needs a MacroFinance trial or paid plan; on a free plan the FEEDS dialog shows the 403 and the build
-  asks again weekly. Calls are capped at `MACROFINANCE_MONTHLY_LIMIT` (default 45) a month; set a repository
-  **variable** of that name (Settings → Secrets and variables → Actions → Variables) if your plan allows more.
-  The Sovereign CDS window shows the G10 countries (`G10` in `tools/cds.py`).
-  The Mega-cap CDS window lists `WATCH` in `tools/cds.py` (Microsoft, Oracle, Apple, Meta, Google, CoreWeave, Tesla,
-  SpaceX), then the 10 largest companies by market cap; names without a quoted CDS say so. Trend lines come from
-  each name's daily history, refreshed weekly while the monthly budget has room.
+  The build keeps its own history, for 1W/1M changes and trend lines.
 
 ### Optional secret: FINNHUB_API_KEY
 Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News

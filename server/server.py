@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zero-dependency local server (Python 3.8+): serves the app, relays live Yahoo quotes and rebuilds the snapshot.
 Usage: python server/server.py [--port 8080] [--lan]
-Optional env for pulls: ALPHAVANTAGE_API_KEY, FINNHUB_API_KEY, MACROFINANCE_API_KEY
+Optional env for pulls: ALPHAVANTAGE_API_KEY, FINNHUB_API_KEY, EULERPOOL_API_KEY, MASSIVE_API_KEY
 POST /proxy/pull rebuilds data/market.json right now with tools/fetch_data.py
 (needs: pip install -r tools/requirements.txt).
 """
