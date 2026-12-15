@@ -313,7 +313,10 @@ def build(errors):
     if not mf and not ep: return None
     data = dict(mf or {'source': 'MacroFinance', 'sovereign': [], 'corporate': []})
     if ep:
-        if ep.get('sovereign'): data['sovereign'] = ep['sovereign']; data['sovereign_source'] = 'Eulerpool country risk (default spread)'
+        if ep.get('sovereign'):
+            data['sovereign'] = ep['sovereign']
+            data['sovereign_basis'] = ep['sovereign'][0].get('basis')
+            data['sovereign_source'] = 'Eulerpool country risk (' + ('default spread' if data['sovereign_basis'] == 'default_spread' else 'country risk premium') + ')'
         data['spreads'] = ep.get('spreads') or []
         data['default_probabilities'] = ep.get('default_probabilities')
         data['eulerpool_saved'] = dt.datetime.utcfromtimestamp(ep['saved']).isoformat() + 'Z' if ep.get('saved') else None

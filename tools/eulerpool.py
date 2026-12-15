@@ -91,11 +91,15 @@ def sovereign(rows, today, mf_rows=None):
     k_crp = _to_bp([_f(r.get('country_risk_premium')) for r in rows or [] if isinstance(r, dict)])
     k_erp = 1 if max([abs(_f(r.get('equity_risk_premium')) or 0) for r in rows or [] if isinstance(r, dict)] or [0]) >= 1 else 100
     date = (next((r.get('date') or r.get('updated_at') or r.get('as_of') for r in rows or [] if isinstance(r, dict) and (r.get('date') or r.get('updated_at') or r.get('as_of'))), None) or today)[:10]
+    # Eulerpool leaves default_spread empty; then the headline is the country risk premium (Damodaran's sovereign spread,
+    # scaled for equity risk), which it does fill.
+    has_ds = any(_f(r.get('default_spread')) is not None for r in rows or [] if isinstance(r, dict))
+    field, kk = ('default_spread', k_ds) if has_ds else ('country_risk_premium', k_crp)
     vals = {}
     for c2, name in G10:
         r = by.get(c2) or by.get(name.lower()) or (by.get('UK') if c2 == 'GB' else None)
-        if r and _f(r.get('default_spread')) is not None: vals[c2] = round(_f(r['default_spread']) * k_ds, 1)
-    hist = remember('sovereign', date, vals)
+        if r and _f(r.get(field)) is not None: vals[c2] = round(_f(r[field]) * kk, 1)
+    hist = remember('sovereign' if has_ds else 'sovereign_crp', date, vals)
     mf = {r.get('name'): r for r in mf_rows or []}
     out = []
     for c2, name in G10:
@@ -108,7 +112,7 @@ def sovereign(rows, today, mf_rows=None):
                     'crp_bp': None if not r or _f(r.get('country_risk_premium')) is None else round(_f(r['country_risk_premium']) * k_crp, 1),
                     'erp_pct': None if not r or _f(r.get('equity_risk_premium')) is None else round(_f(r['equity_risk_premium']) * k_erp, 2),
                     'cds_bp': m.get('value_bp'), 'cds_chg_bp': m.get('chg_bp'),
-                    'trend': _trend(hist, c2) or m.get('trend'), 'as_of': date, 'missing': None if r else 'not in Eulerpool country list'})
+                    'trend': _trend(hist, c2) or m.get('trend'), 'as_of': date, 'missing': None if r else 'not in Eulerpool country list', 'basis': field})
     return out
 
 # ---- corporate: credit spread indices ---------------------------------------------------------

@@ -482,12 +482,19 @@
     const day = (v) => (v ? (/T/.test(v) ? fx.time(v) + ' ET' : fx.date(String(v).slice(0, 10))) : '—');
     // sovereign: Eulerpool default spreads (MacroFinance CDS alongside where quoted)
     const sov = c && c.sovereign, epSov = c && c.sovereign_source;
+    const crpBasis = c && c.sovereign_basis === 'country_risk_premium';
+    $('scds-vh').textContent = crpBasis ? 'Country risk prem. (bp)' : 'Default spread (bp)';
+    $('scds-xh').textContent = crpBasis ? 'Equity risk prem. (%)' : 'Country risk prem. (bp)';
     if (epSov) {
       fill($('scds-rows'), sov, [{ f: 'name', cls: 'l sym' }, { f: 'rating', cls: 'l' }, { f: 'value_bp', fmt: (v, r) => (bad(v) ? r.missing || '—' : bpv(v)), cls: 'surp' },
-        { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { f: 'crp_bp', fmt: bpv },
+        { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) },
+        crpBasis ? { f: 'erp_pct', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(2) + '%') } : { f: 'crp_bp', fmt: bpv },
         { f: 'cds_bp', fmt: bpv, cls: 'nm' }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }]);
       $('scds-sub').textContent = 'Eulerpool country risk' + (sov.some((r) => r.cds_bp != null) ? ' + MacroFinance CDS' : '');
-      $('scds-note').textContent = 'Default spread = the extra yield a country pays for its credit risk, set from its rating (Damodaran method, updated weekly). Country risk premium = default spread scaled for equity risk. 5Y CDS = traded CDS where MacroFinance quotes it. Red = widening, green = tightening.';
+      $('scds-note').textContent = (crpBasis
+        ? 'Country risk premium = the sovereign default spread for the country\'s rating, scaled up for equity-market risk (Damodaran method, updated weekly); 0 for Aaa countries. Equity risk premium = mature-market premium + country risk premium. Eulerpool does not publish the raw default spread.'
+        : 'Default spread = the extra yield a country pays for its credit risk, set from its rating (Damodaran method, updated weekly). Country risk premium = default spread scaled for equity risk.') +
+        ' 5Y CDS = traded CDS where MacroFinance quotes it. Red = widening, green = tightening.';
     } else {
       fill($('scds-rows'), sov, [{ f: 'name', cls: 'l sym' }, { f: 'tenor', cls: 'l' }, { f: 'value_bp', fmt: bpv, cls: 'surp' }, { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) },
         { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { f: 'x', fmt: () => '—' }, { f: 'x', fmt: () => '—' }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }],
