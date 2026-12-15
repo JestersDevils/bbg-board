@@ -830,7 +830,7 @@ window.MM_LIVE = (() => {
   // ---------- render ----------
   function render(liveOnly) {
     const m = state.model, s = API.settings();
-    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|nasdaq_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
+    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
     if (!m) { $('meta').textContent = PROVIDERS[s.provider].label; return; }
     const g = m.groups, clock = m.clock, live = clock && clock.is_open;

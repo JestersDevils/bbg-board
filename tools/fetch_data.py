@@ -334,9 +334,6 @@ def main(out):
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'econ_indicators', 'Economic data (cache)'), ('Calendar', 'massive_econ', 'Massive economic data'),
              ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
              ('Calendar', 'ff_thisweek', 'Forex Factory calendar'), ('Calendar', 'fomc_schedule', 'Fed FOMC calendar'), ('Calendar', 'bls_schedule', 'BLS release schedule')]
-    nq = [k for k in STATUS if k.startswith('nasdaq_')]
-    if nq: mark('nasdaq', any(STATUS[k]['ok'] for k in nq), next((STATUS[k]['detail'] for k in nq if not STATUS[k]['ok']), 'ok'), max(STATUS[k]['at'] or 0 for k in nq))
-    FEEDS.append(('Calendar', 'nasdaq', 'Nasdaq economic calendar (actuals)'))
     feeds = [{'group': g, 'id': k, 'name': n, 'ok': STATUS[k]['ok'], 'detail': STATUS[k]['detail'],
               'at': pd.Timestamp(STATUS[k]['at'], unit='s', tz='UTC').isoformat() if STATUS[k].get('at') else None} for g, k, n in FEEDS if k in STATUS]
     data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),

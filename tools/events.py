@@ -166,55 +166,6 @@ def earnings():
                          'timing': r.get('timeOfTheDay') or None})
     return rows
 
-NQ_COUNTRY = {'United States': 'USD', 'Euro Zone': 'EUR', 'Eurozone': 'EUR', 'Germany': 'EUR', 'France': 'EUR', 'Italy': 'EUR',
-              'United Kingdom': 'GBP', 'Japan': 'JPY', 'Canada': 'CAD', 'Australia': 'AUD', 'New Zealand': 'NZD',
-              'Switzerland': 'CHF', 'China': 'CNY'}
-def nasdaq_day(day):
-    """Nasdaq economic calendar for one date: actual, consensus and previous per release (times are GMT)."""
-    req = urllib.request.Request(f'https://api.nasdaq.com/api/calendar/economicevents?date={day}',
-                                 headers=dict(UA, Accept='application/json'))
-    with urllib.request.urlopen(req, timeout=20) as r: j = json.loads(r.read().decode('utf-8', 'replace'))
-    rows = ((j.get('data') or {}).get('rows')) or []
-    out = []
-    for r in rows:
-        c = NQ_COUNTRY.get((r.get('country') or '').strip())
-        if not c: continue
-        g = (r.get('gmt') or '').strip()
-        t = pd.Timestamp(f'{day}T{g}:00', tz='UTC') if re.fullmatch(r'\d{1,2}:\d{2}', g) else None
-        clean = lambda v: (html.unescape(str(v)).strip() or None) if v not in (None, '', '-', '&nbsp;') else None
-        out.append({'time': t.isoformat() if t is not None else None, 'day': day, 'country': c, 'title': html.unescape(r.get('eventName') or '').strip(),
-                    'actual': clean(r.get('actual')), 'forecast': clean(r.get('consensus')), 'previous': clean(r.get('previous'))})
-    return out
-
-def _words(t):
-    t = re.sub(r'\((?:[A-Za-z]{3}|Q\d)\)|\b(?:m/m|y/y|mom|yoy|q/q|sa|nsa)\b', ' ', t.lower())
-    return {w for w in re.findall(r'[a-z0-9]+', t) if w not in {'the', 'of', 'and', 'us', 'final', 'prelim', 'flash'}}
-
-def merge_actuals(events, nq):
-    """Fill actual (and missing forecast/previous) on calendar events from Nasdaq rows: same country, same ET day, similar title."""
-    by = {}
-    for r in nq: by.setdefault((r['country'], r['day']), []).append(r)
-    for e in events:
-        if e.get('kind') not in (None, 'econ') or not e.get('time'): continue
-        t = pd.Timestamp(e['time']); t = t.tz_convert('UTC') if t.tzinfo else t.tz_localize('UTC')
-        cands = by.get((e.get('country'), t.tz_convert('America/New_York').date().isoformat()), [])
-        best, score = None, 0.0
-        w = _words(e.get('title') or '')
-        for r in cands:
-            rw = _words(r['title']); sc = len(w & rw) / max(1, len(w | rw))
-            if r['time'] and abs((pd.Timestamp(r['time']) - t).total_seconds()) <= 1800: sc += 0.25
-            if sc > score: best, score = r, sc
-        if best and score >= 0.45:
-            for k in ('actual', 'forecast', 'previous'):
-                if best.get(k) and not e.get(k): e[k] = best[k]
-            if best.get('actual'): e['actual_src'] = 'Nasdaq'
-    return events
-
-def guess_impact(t):
-    if re.search(r'nonfarm|payroll|unemployment rate|\bcpi\b|consumer price|\bgdp\b|retail sales|fomc|fed interest rate|\bpce\b|ism (manufacturing|services|non)', t, re.I): return 'High'
-    if re.search(r'\bppi\b|producer price|jobless|jolts|\bpmi\b|confidence|sentiment|durable|housing starts|home sales|industrial production|adp|trade balance', t, re.I): return 'Medium'
-    return 'Low'
-
 def _num(v):
     if not v: return None
     m = re.search(r'-?\d+(?:\.\d+)?', str(v).replace(',', ''))
@@ -257,23 +208,6 @@ def build_calendar(now, errors):
                        'forecast': None if r.get('estimate') is None else f"{float(r['estimate']):.2f}",
                        'actual': None if r.get('actual') is None else f"{float(r['actual']):.2f}",
                        'timing': r.get('timing'), 'all_day': not r.get('timing')})
-    # actual results + consensus: Nasdaq calendar, yesterday..today refreshed each run, later days 6h
-    nq, et_now = [], now.tz_convert('America/New_York').normalize()
-    failed = 0
-    for i in range(-1, 8):
-        day = (et_now + pd.Timedelta(days=i)).date().isoformat()
-        n_err = len(errors)
-        data, _ = cached('nasdaq_' + day, 0.15 if i <= 0 else 6, lambda d=day: nasdaq_day(d), errors, retry_hours=1)
-        nq += data or []
-        failed = failed + 1 if len(errors) > n_err else 0
-        if failed >= 2: break                  # two days in a row: source down or refusing us, don't hammer it
-    have = {(e.get('country'), pd.Timestamp(e['time']).tz_convert('America/New_York').date()) for e in events if e.get('kind') in (None, 'econ') and e.get('time')}
-    events = merge_actuals(events, nq)
-    for r in nq:   # US releases on days no other source covers (e.g. beyond the Forex Factory week)
-        if re.search(r'fomc|fed interest rate|fed press|fed monetary policy', r['title'], re.I): continue   # official Fed calendar covers these
-        if r['country'] == 'USD' and r['time'] and (r['country'], pd.Timestamp(r['time']).tz_convert('America/New_York').date()) not in have:
-            events.append({'time': r['time'], 'country': 'USD', 'title': r['title'], 'impact': guess_impact(r['title']), 'kind': 'econ', 'source': 'Nasdaq',
-                           'actual': r['actual'], 'forecast': r['forecast'], 'previous': r['previous']})
     for e in events: add_surprise(e)
     seen, keep = set(), []
     for e in events:
@@ -285,7 +219,7 @@ def build_calendar(now, errors):
         seen.add(k); e['time'] = t.isoformat(); keep.append(e)
     keep.sort(key=lambda e: e['time'])
     return {'from': start.isoformat(), 'to': end.isoformat(), 'events': keep,
-            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the Nasdaq economic calendar and the Fed FOMC calendar. Actuals for released data: Nasdaq economic calendar when reachable, else official series via Alpha Vantage (CPI, payrolls, unemployment, GDP); compared with the forecast. Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
+            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the BLS release schedule and the Fed FOMC calendar. Actuals for released data: official series via Massive and Alpha Vantage (CPI, payrolls, unemployment, GDP); compared with the forecast. Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
 
 # ---------------- latest US data (Alpha Vantage) ----------------
 def av_indicators(skip=()):
@@ -417,7 +351,7 @@ def build_news(errors):
     keep.sort(key=lambda n: n.get('time') or '', reverse=True)
     return keep[:120]
 
-# Calendar titles (Forex Factory / Nasdaq wording) -> Alpha Vantage indicator name, value format
+# Calendar titles (Forex Factory wording) -> Alpha Vantage indicator name, value format
 AV_MATCH = [(r'^(?:cpi y/y|consumer price index \(yoy\)|cpi \(yoy\))', 'CPI inflation (YoY)', lambda v: f'{v:.1f}%'),
             (r'^unemployment rate', 'Unemployment rate', lambda v: f'{v:.1f}%'),
             (r'non-?farm (?:employment change|payrolls)$|^nonfarm payrolls', 'Nonfarm payrolls (change)', lambda v: f'{v:.0f}K'),

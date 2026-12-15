@@ -76,8 +76,8 @@ from CBOT 30-day fed funds futures (Yahoo `ZQ<month><yy>.CBT`), the effective fe
 
 ### Actual vs forecast
 Released economic data show the actual next to the forecast with ▲ above / ▼ below / = in line. Actuals come from
-the Nasdaq economic calendar when it answers automated requests, otherwise from the official series via Alpha Vantage
-(CPI y/y, nonfarm payrolls, unemployment rate, GDP), refetched about an hour after each of those releases.
+the official series via Massive and Alpha Vantage (CPI y/y, nonfarm payrolls, unemployment rate, GDP), refetched about
+an hour after each of those releases.
 
 ### Expected cash open
 The Futures table shows each index future's cash index, last cash close, expected (indicated) cash open and gap.
