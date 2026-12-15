@@ -125,6 +125,16 @@ def _records(j, path=''):
 def spreads(j):
     """Series -> latest bp level with 1D / 1W / 1M changes and a trend, from the credit-spreads reply."""
     series = {}
+    if isinstance(j, dict) and isinstance(j.get('data'), list) and j['data'] and isinstance(j['data'][0], dict) and isinstance(j['data'][0].get('data'), list): j = j['data']
+    if isinstance(j, list) and j and all(isinstance(x, dict) and isinstance(x.get('data'), list) for x in j):
+        for x in j:                                      # the real format: [{seriesId, name, category, data: [{date, value}]}]
+            sid = x.get('seriesId') or x.get('series_id') or x.get('id') or x.get('name')
+            s = series.setdefault(sid, {'id': sid, 'title': x.get('name') or x.get('title') or sid, 'category': x.get('category') or '', 'pts': {}})
+            for p in x['data']:
+                if isinstance(p, dict):
+                    pv, pd_ = _f(p.get('value')), str(p.get('date') or '')[:10]
+                    if pv is not None and pd_: s['pts'][pd_] = pv
+        j = []
     for label, r in _records(j):
         sid = r.get('series_id') or r.get('id') or r.get('symbol') or r.get('name') or r.get('title') or label
         v = _f(r.get('value', r.get('spread', r.get('oas', r.get('latest')))))
@@ -158,8 +168,42 @@ def spreads(j):
     return out
 
 # ---- corporate: implied default probabilities -------------------------------------------------
+def _horizons(v):
+    """{'1Y': p, '5Y': p, ...} from a dict ({"1y": p} / {"1": p}), a list ([{years|horizon|t, probability|value}]) or a number."""
+    out = {}
+    if isinstance(v, dict):
+        for k, x in v.items():
+            m = re.search(r'(\d+)', str(k))
+            if m and _f(x) is not None: out[m.group(1) + 'Y'] = _f(x)
+    elif isinstance(v, list):
+        for x in v:
+            if not isinstance(x, dict): continue
+            yrs = next((x[k] for k in ('years', 'horizon', 'horizonYears', 't', 'year', 'tenor') if k in x), None)
+            p = next((_f(x[k]) for k in ('probability', 'cumulativeDefaultProbability', 'pd', 'value') if k in x and _f(x[k]) is not None), None)
+            m = re.search(r'(\d+)', str(yrs)) if yrs is not None else None
+            if m and p is not None: out[m.group(1) + 'Y'] = p
+    elif _f(v) is not None: out['5Y'] = _f(v)          # a single number: the API's default horizon
+    return out
+
 def default_probs(j):
     """Rows {bucket, spread_bp, horizons {label: %}} from the default-probabilities reply, whatever its nesting."""
+    if isinstance(j, dict) and isinstance(j.get('buckets'), list):      # the real format
+        meta = {k: v for k, v in j.items() if k != 'buckets'}
+        out = []
+        for x in j['buckets']:
+            if not isinstance(x, dict): continue
+            hz = _horizons(x.get('cumulativeDefaultProbability'))
+            if not hz and _f(x.get('annualHazardRate')) is not None: hz = {'1Y': 1 - __import__('math').exp(-_f(x['annualHazardRate']))}
+            scale = 100 if hz and max(abs(v) for v in hz.values()) <= 1 else 1
+            b = str(x.get('bucket') or x.get('seriesName') or '').replace('_', ' ').strip()
+            b = b.upper() if len(b) <= 4 else b[:1].upper() + b[1:]
+            hr = _f(x.get('annualHazardRate'))
+            out.append({'bucket': b, 'series': x.get('seriesName') or x.get('seriesId'), 'spread_bp': _f(x.get('oasBps')),
+                        'hazard_pct': None if hr is None else round(hr * (100 if abs(hr) <= 1 else 1), 2),
+                        'as_of': str(x.get('asOf') or '')[:10] or None,
+                        'horizons': {h: round(v * scale, 2) for h, v in sorted(hz.items(), key=lambda kv: int(kv[0][:-1]))}})
+        rec = _f(meta.get('recoveryRate'))
+        return {'rows': out, 'recovery': rec if rec is not None else 0.4, 'model': meta.get('model')}
     if isinstance(j, dict) and isinstance(j.get('data'), (list, dict)): meta, j = {k: v for k, v in j.items() if k != 'data'}, j['data']
     else: meta = {}
     items = j.items() if isinstance(j, dict) else ((x.get('bucket') or x.get('name') or x.get('rating') or x.get('category') or str(i), x) for i, x in enumerate(j or []))

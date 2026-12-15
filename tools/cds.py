@@ -282,6 +282,11 @@ def build_eulerpool(errors, mf):
         mark('eulerpool', False, ('; '.join(errors[n:]) or 'no reply')[:200]); return None
     for k in ('country_risk', 'credit_spreads', 'default_probabilities'):
         print(f'eulerpool {k}:', raw.get(k + '_error') or eulerpool.shape(raw.get(k)))
+    g10 = {c for c, _ in eulerpool.G10} | {'UK'}            # public data: show what the G10 rows hold
+    for r in raw.get('country_risk') or []:
+        if isinstance(r, dict) and r.get('code2') in g10: print('eulerpool row:', {k: r.get(k) for k in ('code2', 'rating', 'default_spread', 'country_risk_premium', 'equity_risk_premium')})
+    dpb = (raw.get('default_probabilities') or {}).get('buckets') if isinstance(raw.get('default_probabilities'), dict) else None
+    if dpb: print('eulerpool bucket sample:', json.dumps(dpb[0])[:400])
     today = dt.datetime.utcnow().date().isoformat()
     out, parts, errs = {}, [], []
     for k, fn in (('sovereign', lambda: eulerpool.sovereign(raw['country_risk'], today, (mf or {}).get('sovereign'))),
