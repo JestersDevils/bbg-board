@@ -12,7 +12,7 @@
   function load() {
     let s = {};
     try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { s = {}; }
-    return { order: Array.isArray(s.order) ? s.order : [], closed: Array.isArray(s.closed) ? s.closed : [], wide: s.wide || {}, custom: Array.isArray(s.custom) ? s.custom : [] };
+    return { order: Array.isArray(s.order) ? s.order : [], closed: Array.isArray(s.closed) ? s.closed : [], wide: s.wide || {}, size: s.size || {}, custom: Array.isArray(s.custom) ? s.custom : [] };
   }
   let toastT;
   function toast(msg, err) {
@@ -33,7 +33,7 @@
   function importCode(code) {
     const s = JSON.parse(decodeURIComponent(escape(atob(String(code).trim().replace(/^.*[#&?]layout=/, '')))));
     if (!s || !Array.isArray(s.order)) throw new Error('not a layout code');
-    L = { order: s.order, closed: s.closed || [], wide: s.wide || {}, custom: s.custom || [] };
+    L = { order: s.order, closed: s.closed || [], wide: s.wide || {}, size: s.size || {}, custom: s.custom || [] };
     panels().forEach((p) => { if (p.dataset.custom) p.remove(); });
     save(true); apply(); relayout(); toast('Layout loaded ✓');
   }
@@ -85,6 +85,10 @@
     wc.append(el('button', { type: 'button', className: 'wb', textContent: '⇔', title: 'Toggle full width', onclick: () => toggleWide(p) }),
       el('button', { type: 'button', className: 'wb', textContent: '✕', title: 'Close window (reopen from ▦ WINDOWS)', onclick: () => close(p.id) }));
     h.append(wc);
+    const rz = el('div', { className: 'bb-rz', title: 'Drag to resize (width snaps to grid columns); double-click to reset size' });
+    rz.addEventListener('pointerdown', (e) => startResize(e, p));
+    rz.addEventListener('dblclick', () => { delete L.size[p.id]; delete L.wide[p.id]; save(); apply(); relayout(); });
+    p.append(rz);
     grip.addEventListener('pointerdown', (e) => startDrag(e, p));
     grip.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -105,13 +109,45 @@
       p.classList.toggle('bb-closed', L.closed.includes(p.id));
       const w = p.id in L.wide ? L.wide[p.id] : !!defaults.wide[p.id];
       p.classList.toggle('wide', w);
+      sizePanel(p);
     });
     renderCustom();
   }
 
+  // ---------- resize (corner handle): width snaps to grid columns, height is free ----------
+  const ncols = () => Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
+  function sizePanel(p) {
+    const z = L.size[p.id] || {}, wide = p.classList.contains('wide');
+    p.style.gridColumn = !wide && z.span > 1 ? 'span ' + Math.min(z.span, ncols()) : '';
+    p.style.height = z.h ? z.h + 'px' : '';
+    p.classList.toggle('sized', !!z.h);
+  }
+  function startResize(e, p) {
+    if (e.button > 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const r0 = p.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, n = ncols();
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0, colW = (grid.clientWidth - gap * (n - 1)) / n;
+    p.classList.add('resizing');
+    const onMove = (ev) => {
+      const w = r0.width + ev.clientX - x0, h = Math.max(120, Math.round(r0.height + ev.clientY - y0));
+      const span = Math.max(1, Math.min(n, Math.round((w + gap) / (colW + gap))));
+      L.size[p.id] = { span, h };
+      L.wide[p.id] = span >= n && n > 1;
+      p.classList.toggle('wide', L.wide[p.id]);
+      sizePanel(p);
+    };
+    const end = () => {
+      p.classList.remove('resizing');
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      save(true); relayout();
+    };
+    window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  }
+  window.addEventListener('resize', () => panels().forEach(sizePanel));
+
   function close(id) { if (!L.closed.includes(id)) L.closed.push(id); save(); apply(); if ($('windows').open) list(); }
   function open(id) { L.closed = L.closed.filter((x) => x !== id); save(); apply(); relayout(); flash(id); }
-  function toggleWide(p) { L.wide[p.id] = !p.classList.contains('wide'); save(); apply(); relayout(); }
+  function toggleWide(p) { L.wide[p.id] = !p.classList.contains('wide'); if (L.size[p.id]) delete L.size[p.id].span; save(); apply(); relayout(); }
   function move(id, d) {
     const vis = L.order.filter((x) => !L.closed.includes(x)), i = vis.indexOf(id), j = i + d;
     if (i < 0 || j < 0 || j >= vis.length) return;
@@ -198,7 +234,7 @@
   });
   $('w-reset').addEventListener('click', () => {
     if (!confirm('Reset to the default layout? Closed windows reopen; your watchlists are kept at the end.')) return;
-    L = { order: [], closed: [], wide: {}, custom: L.custom }; save(); apply(); list(); relayout();
+    L = { order: [], closed: [], wide: {}, size: {}, custom: L.custom }; save(); apply(); list(); relayout();
   });
   $('btn-windows').addEventListener('click', () => openManager(null));
   // full screen: whole dashboard (button or F key); iPhone Safari has no Fullscreen API, so say how instead
