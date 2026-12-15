@@ -1,6 +1,6 @@
 """Decide whether a scheduled run should build a new snapshot.
-Every run while index futures trade (Sunday 5pm to Friday 5pm New York time; cron fires every 5 min);
-otherwise only if the last snapshot is 28+ minutes old (so about every 30 min). Pushes and manual runs always build.
+The cron schedule is now a few runs a day, so in practice every scheduled run builds: during the futures week always,
+otherwise when the last snapshot is 28+ minutes old. Pushes and manual runs always build.
 Prints run=true|false for $GITHUB_OUTPUT."""
 import os, time
 from datetime import datetime

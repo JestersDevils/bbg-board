@@ -1,15 +1,18 @@
 # Builds the site, fetches free market data (Yahoo Finance via yfinance, U.S. Treasury, NYSE calendar)
 # into data/market.json, and deploys everything to GitHub Pages.
 # Runs on every push to main, on demand (Actions tab, or the app's REFRESH button with a token), and on a
-# schedule: every 5 minutes from Sunday 5pm to Friday 5pm New York time, every 30 minutes otherwise.
-# (GitHub may start scheduled runs a few minutes late.)
+# schedule of a few builds a day (below). The Cloudflare Worker (worker/live-proxy.js) refreshes news, calendar
+# actuals, FedWatch, the Treasury curve, Massive and Eulerpool data in between; live prices come from the browser
+# live layer. These builds cover the NYSE calendar, FOMC/BLS schedules, earnings, futures settlements, openings
+# and fair value, and are the fallback for everything else. (GitHub may start scheduled runs late.)
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
   schedule:
-    - cron: '*/5 * * * *'     # the gate step below thins this to every 30 min outside the futures week
+    - cron: '23 3,9,13,21 * * *'   # UTC: about 10:23pm, 4:23am, 8:23am (pre-market) and 4:23pm New York (after the close)
+    - cron: '53 14 * * 1-5'        # about 9:53am New York on weekdays: opening prints
   workflow_dispatch:
 permissions:
   contents: read

@@ -102,3 +102,32 @@ Do steps 2–5 on each device or browser you use; the setting is saved per brows
 - **Hosting the page somewhere else:** add that site's address to `ALLOW_ORIGINS` at the top of the Worker code.
 - **Your key stays private:** it is stored as a Cloudflare secret and only sent from the Worker to iTick. It never
   appears in the page, the repository or the browser.
+
+## 7. Data refresh on Cloudflare
+
+The same Worker also refreshes the dashboard's slower data, so the site no longer depends on a GitHub build every
+few minutes. Its cron run (every 2 minutes) does one data job per run, most overdue first, and saves everything
+in the `ITICK_KV` namespace with a single write per run (720 a day; the free limit is 1,000). The dashboard reads
+it from `GET /data` and uses each section when it is newer than the GitHub snapshot.
+
+| Section | Source | Refreshed | Needs secret |
+|---|---|---|---|
+| News | Finnhub market news + publisher RSS (CNBC, FT, NYT, WSJ, MarketWatch, AP, Reuters, Yahoo, Fed) | every 10 min | `FINNHUB_API_KEY` (RSS needs none) |
+| Calendar actuals | Forex Factory this-week calendar | hourly | none |
+| Fed probabilities | Fed funds futures (Yahoo) + NY Fed EFFR + Fed FOMC calendar | hourly | none |
+| Treasury curve | U.S. Treasury daily par yield curve | every 2 h | none |
+| Funding conditions, US economy, indicators | Massive `/fed/v1` (5 calls) | every 6 h | `MASSIVE_API_KEY` |
+| Payrolls, retail sales, GDP | Alpha Vantage (3 calls) | daily | `ALPHAVANTAGE_API_KEY` |
+| Sovereign and corporate credit | Eulerpool (3 calls) | every 12 h | `EULERPOOL_API_KEY` |
+
+Setup: add the four secrets (Settings → Variables and Secrets → Add → Type **Secret**), paste the latest
+`worker/live-proxy.js`, keep the `ITICK_KV` binding and the `*/2 * * * *` cron. A section whose secret is missing is
+skipped, and the GitHub snapshot's copy is used instead. The step-by-step task for Claude in Chrome is in
+[claude-for-chrome-cloudflare-data.md](claude-for-chrome-cloudflare-data.md).
+
+Check it: open `https://<your-worker>.workers.dev/data`. All sections appear within about 20 minutes, and `feeds`
+lists each job's status. The dashboard's FEEDS dialog shows the same rows under **Cloudflare Worker (data
+refresh)**. The GitHub repository secrets stay as they are: the build still runs a few times a day for the
+NYSE calendar, FOMC and BLS schedules, earnings, futures settlements, openings and fair value, and as the fallback.
+The workflow `.github/workflows/worker-check.yml` runs every data job once against the real sources whenever
+the Worker code changes. It prints a summary, never a key.

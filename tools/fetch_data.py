@@ -338,7 +338,7 @@ def main(out):
               'at': pd.Timestamp(STATUS[k]['at'], unit='s', tz='UTC').isoformat() if STATUS[k].get('at') else None} for g, k, n in FEEDS if k in STATUS]
     data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),
             'source': 'Yahoo Finance (via yfinance) · U.S. Treasury · NYSE calendar',
-            'delay_note': 'Snapshot rebuilt every 5 min Sun 5pm–Fri 5pm ET (30 min otherwise); exchange data may lag 10–15 min',
+            'delay_note': 'Snapshot rebuilt a few times a day; live prices stream in the browser and the Cloudflare Worker refreshes news, calendar, rates and credit data',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,
             'curve': curve, 'fairvalue': fairvalue, 'feeds': feeds, 'errors': ERRORS}
     me = data.get('massive_economy') or {}

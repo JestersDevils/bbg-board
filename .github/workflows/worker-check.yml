@@ -1,0 +1,29 @@
+# Tests the Cloudflare Worker (worker/live-proxy.js) against the real data sources: runs every data job once with an
+# in-memory KV (tools/worker_check.mjs) and prints a summary. Runs when the Worker changes, or on demand.
+# Uses the same repository secrets as the data build; the script prints counts and samples, never a key.
+name: Worker check
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', 'tools/worker_check.mjs', '.github/workflows/worker-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run every Worker data job once
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+          EULERPOOL_API_KEY: ${{ secrets.EULERPOOL_API_KEY }}
+        run: |
+          echo '{"type":"module"}' > package.json
+          node tools/worker_check.mjs

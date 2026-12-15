@@ -370,10 +370,12 @@
     const s = API.settings(), P = PROVIDERS[s.provider] || PROVIDERS.snapshot;
     busy = true; state.loading = true; $('btn-refresh').classList.add('spin');
     try {
-      const [mdl, extras] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null), loadCrypto()]);
+      const [mdl, extras, , wk] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null), loadCrypto(), loadWorkerData()]);
       // never replace newer data with an older copy (e.g. a CDN edge that hasn't caught up yet)
       if (P !== PROVIDERS.snapshot || newer(state.model && state.model.provider === 'snapshot' ? state.model : null, mdl)) state.model = mdl;
       if (!extras || newer(state.extras, extras)) state.extras = extras || state.extras;
+      if (wk) state.worker = wk;
+      applyWorker(state.model, state.worker); applyWorker(state.extras, state.worker);
       applyLiveTo(state.model); applyLiveTo(state.extras); if (state.model) deriveLive(state.model);
       state.error = null; state.updated = new Date();
     }
@@ -381,6 +383,70 @@
     busy = false; state.loading = false; $('btn-refresh').classList.remove('spin');
     render();
     if (again) { again = false; refresh(); }
+  }
+
+  // ---------- Cloudflare Worker data refresh (news, calendar actuals, FedWatch, Treasury curve, Massive, Eulerpool) ----------
+  // The Worker's scheduled run keeps these fresh every 10 min to 12 h; the GitHub snapshot (a few builds a day) is the fallback.
+  function workerBase() {
+    const b = (API.settings().liveProxy || C.dataWorker || '').trim();
+    try { return /^https:\/\//.test(b) ? new URL(b).origin : ''; } catch (e) { return ''; }
+  }
+  async function loadWorkerData() {
+    const b = workerBase();
+    if (!b) return null;
+    try {
+      const r = await fetch(b + '/data', { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+      if (!j.sections) throw new Error('this Worker has no /data yet: paste the new worker/live-proxy.js (docs/claude-for-chrome-cloudflare-data.md)');
+      return j;
+    } catch (e) { return { error: e.message, sections: {}, feeds: [], generated_at: new Date().toISOString() }; }
+  }
+  const numv = (v) => { if (!v) return null; const m = String(v).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); if (!m) return null;
+    return +m[0] * ({ K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[String(v).trim().slice(-1).toUpperCase()] || 1); };
+  function addSurprise(e) {
+    const a = numv(e.actual), f = numv(e.forecast);
+    if (a == null || f == null) return;
+    e.surprise = a > f ? 'above' : a < f ? 'below' : 'inline';
+    const p = numv(e.previous);
+    if (p != null) e.vs_prev = a > p ? 'up' : a < p ? 'down' : 'flat';
+  }
+  const etYmd = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  function applyWorker(m, w) {
+    if (!m || !w || !w.sections || m.provider !== 'snapshot') return;
+    const S = w.sections, snapT = Date.parse(m.generated_at) || 0, newer = (x) => x && x.data && Date.parse(x.at) > snapT;
+    if (S.news && S.news.data) {                         // merge: a feed the Worker can't reach still shows the build's headlines
+      const seen = new Set(), keep = [];
+      for (const n of [...S.news.data, ...(m.news || [])]) {
+        const k = (n.title || '').toLowerCase().replace(/\W+/g, '').slice(0, 80);
+        if (k && !seen.has(k)) { seen.add(k); keep.push(n); }
+      }
+      m.news = keep.sort((a, b) => (b.time || '').localeCompare(a.time || '')).slice(0, 120);
+    }
+    if (newer(S.fedwatch)) m.fedwatch = S.fedwatch.data;
+    if (S.treasury && S.treasury.data && m.curve && (!m.curve.official || S.treasury.data.date >= m.curve.official.date)) m.curve.official = S.treasury.data;
+    if (newer(S.massive_economy)) m.massive_economy = S.massive_economy.data;
+    if (newer(S.indicators)) m.indicators = S.indicators.data;
+    if (newer(S.cds)) m.cds = S.cds.data;
+    const cal = m.calendar;
+    if (S.ff && S.ff.data && cal && cal.events) {         // Forex Factory: actuals as released, and next week once it starts
+      const key = (e, t) => e.title + '|' + e.country + '|' + t;
+      const idx = new Map(cal.events.filter((e) => e.source === 'Forex Factory').map((e) => [key(e, Date.parse(e.time)), e]));
+      const lo = Date.parse(cal.from), hi = Date.parse(cal.to), days = new Set(), added = [];
+      for (const x of S.ff.data) {
+        const t = Date.parse(x.time);
+        if (!Number.isFinite(t)) continue;
+        days.add(etYmd(t));
+        const e = idx.get(key(x, t));
+        if (e) { ['actual', 'forecast', 'previous'].forEach((k) => { if (x[k]) e[k] = x[k]; }); addSurprise(e); }
+        else if (t >= lo && t <= hi) added.push({ time: new Date(t).toISOString(), country: x.country, title: x.title, impact: x.impact, forecast: x.forecast,
+          previous: x.previous, actual: x.actual, kind: 'econ', source: 'Forex Factory' });
+      }
+      if (added.length) {
+        cal.events = cal.events.filter((e) => !(e.kind === 'econ' && e.source !== 'Forex Factory' && days.has(etYmd(Date.parse(e.time)))));
+        added.forEach(addSurprise); cal.events.push(...added); cal.events.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+      }
+    }
   }
 
   // ---------- auto-refresh schedule ----------
@@ -415,7 +481,7 @@
     return m && seg ? m[1] + '/' + seg : C.github.repo;
   }
   const dataAgeMin = () => { const g = state.model && state.model.generated_at; return g ? (Date.now() - Date.parse(g)) / 60000 : Infinity; };
-  const staleAfterMin = () => (futuresWeek() ? 7 : 33);    // the build schedule is 5 / 30 min (+ build time)
+  const staleAfterMin = () => 400;    // GitHub builds a few times a day (longest gap 6 h); the Worker refreshes the rest
   let lastDispatch = +localStorage.getItem('mm.lastPull') || 0;
 
   async function pullNow(auto) {
@@ -704,6 +770,11 @@
     lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey ? 'not started' : 'no Finnhub key in Settings on this device');
     lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
+    const w = state.worker, wg = 'Cloudflare Worker (data refresh)';
+    if (w) {
+      rows.push({ group: wg, name: 'Worker /data endpoint', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
+      (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));
+    } else rows.push({ group: wg, name: 'Worker /data endpoint', st: 'off', detail: 'no Worker URL in Settings', at: null });
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
     return rows;
   }
