@@ -237,6 +237,15 @@
     L = { order: [], closed: [], wide: {}, size: {}, custom: L.custom }; save(); apply(); list(); relayout();
   });
   $('btn-windows').addEventListener('click', () => openManager(null));
+  // look: Classic (terminal) or Modern (dark cards, stronger change highlights); remembered in this browser
+  const lookBtn = $('btn-look'), root = document.documentElement, meta = document.querySelector('meta[name="theme-color"]');
+  const showLook = () => { const m = root.classList.contains('theme-modern'); lookBtn.textContent = '◐ LOOK: ' + (m ? 'MODERN' : 'CLASSIC'); if (meta) meta.content = m ? '#0b0f17' : '#000000'; };
+  lookBtn.addEventListener('click', () => {
+    const m = root.classList.toggle('theme-modern');
+    try { localStorage.setItem('mm.theme', m ? 'modern' : 'classic'); } catch (e) { /* storage blocked: applies until reload */ }
+    showLook(); relayout(); toast('Look: ' + (m ? 'Modern' : 'Classic'));
+  });
+  showLook();
   // full screen: whole dashboard (button or F key); iPhone Safari has no Fullscreen API, so say how instead
   const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
   const fsBtn = $('btn-full');

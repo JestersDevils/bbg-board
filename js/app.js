@@ -88,8 +88,14 @@
     else $('takeaway').textContent = '—';
 
     // tape
-    $('tape').replaceChildren(...qs(m, g.tape).map((q) => el('div', { className: 'bb-tick' }, el('b', { textContent: q.display }), fx.px(q.last, q) + ' ',
-      el('span', { className: fx.dir(q.kind === 'yield' ? q.chg_bp : q.chg_pct), textContent: q.kind === 'yield' ? fx.bp(q.chg_bp) + 'bp' : fx.pct(q.chg_pct) }))));
+    $('tape').replaceChildren(...qs(m, g.tape).map((q) => {
+      const d = el('div', { className: 'bb-tick' }, el('b', { textContent: q.display }), fx.px(q.last, q) + ' ',
+        el('span', { className: fx.dir(q.kind === 'yield' ? q.chg_bp : q.chg_pct), textContent: q.kind === 'yield' ? fx.bp(q.chg_bp) + 'bp' : fx.pct(q.chg_pct) }));
+      const k = 'tape|' + q.symbol, was = prevCell.get(k);                 // flash the tick when its price moves
+      if (was != null && q.last != null && was !== q.last) d.classList.add(q.last < was ? 'flash-dn' : 'flash-up');
+      if (q.last != null) prevCell.set(k, q.last);
+      return d;
+    }));
 
     // open / close
     $('oc-mode').textContent = live ? 'OPENING GAP' : 'INDICATED OPEN';
