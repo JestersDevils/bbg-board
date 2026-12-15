@@ -253,7 +253,7 @@ def process(raw):
 
 def _plan_path(): return os.path.join(CACHE, 'cds_plan_error.json')
 
-def build(errors):
+def build_macrofinance(errors):
     if not KEY:
         mark('cds', None, 'MACROFINANCE_API_KEY secret not set'); return None
     import events
@@ -270,4 +270,46 @@ def build(errors):
     print('cds sovereign:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('sovereign', [])))
     print('cds corporate:', ', '.join(f"{r['name'][:28]} {r['value_bp']}" for r in data.get('corporate', [])))
     mark('cds', True, f"{len(data.get('sovereign', []))} sovereign, {len(data.get('corporate', []))} corporate; {calls_this_month()} of {MONTHLY} calls this month", saved)
+    return data
+
+def build_eulerpool(errors, mf):
+    import eulerpool, events
+    if not eulerpool.key():
+        mark('eulerpool', None, 'EULERPOOL_API_KEY secret not set'); return None
+    n = len(errors)
+    raw, saved = events.cached('eulerpool_credit', 12, eulerpool.fetch, errors, retry_hours=6)
+    if not raw:
+        mark('eulerpool', False, ('; '.join(errors[n:]) or 'no reply')[:200]); return None
+    for k in ('country_risk', 'credit_spreads', 'default_probabilities'):
+        print(f'eulerpool {k}:', raw.get(k + '_error') or eulerpool.shape(raw.get(k)))
+    today = dt.datetime.utcnow().date().isoformat()
+    out, parts, errs = {}, [], []
+    for k, fn in (('sovereign', lambda: eulerpool.sovereign(raw['country_risk'], today, (mf or {}).get('sovereign'))),
+                  ('spreads', lambda: eulerpool.spreads(raw['credit_spreads'])),
+                  ('default_probabilities', lambda: eulerpool.default_probs(raw['default_probabilities']))):
+        src = {'sovereign': 'country_risk', 'spreads': 'credit_spreads', 'default_probabilities': 'default_probabilities'}[k]
+        if src not in raw: errs.append(f"{src}: {raw.get(src + '_error')}"); continue
+        try: out[k] = fn()
+        except Exception as e: errs.append(f'{src}: could not read the reply ({e})'); continue
+    sov = [r for r in out.get('sovereign') or [] if r['value_bp'] is not None]
+    pd_rows = (out.get('default_probabilities') or {}).get('rows') or []
+    print('eulerpool sovereign:', ', '.join(f"{r['name']} {r['value_bp']}" for r in sov))
+    print('eulerpool spreads:', ', '.join(f"{r['name'][:30]} {r['value_bp']}" for r in out.get('spreads') or []))
+    print('eulerpool default probabilities:', ', '.join(f"{r['bucket']} {r['horizons']}" for r in pd_rows))
+    det = f"{len(sov)} sovereign spreads, {len(out.get('spreads') or [])} credit spread series, {len(pd_rows)} default-probability buckets" + ('; ' + '; '.join(errs) if errs else '')
+    mark('eulerpool', bool(sov or out.get('spreads') or pd_rows), det[:240], saved)
+    out['saved'] = saved
+    return out
+
+def build(errors):
+    mf = build_macrofinance(errors)
+    try: ep = build_eulerpool(errors, mf)
+    except Exception as e: ep = None; errors.append(f'eulerpool: {e}'); mark('eulerpool', False, str(e)[:200])
+    if not mf and not ep: return None
+    data = dict(mf or {'source': 'MacroFinance', 'sovereign': [], 'corporate': []})
+    if ep:
+        if ep.get('sovereign'): data['sovereign'] = ep['sovereign']; data['sovereign_source'] = 'Eulerpool country risk (default spread)'
+        data['spreads'] = ep.get('spreads') or []
+        data['default_probabilities'] = ep.get('default_probabilities')
+        data['eulerpool_saved'] = dt.datetime.utcfromtimestamp(ep['saved']).isoformat() + 'Z' if ep.get('saved') else None
     return data

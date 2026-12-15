@@ -64,6 +64,7 @@ jobs:
           MACROFINANCE_API_KEY: ${{ secrets.MACROFINANCE_API_KEY }}
           MACROFINANCE_MONTHLY_LIMIT: ${{ vars.MACROFINANCE_MONTHLY_LIMIT }}
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          EULERPOOL_API_KEY: ${{ secrets.EULERPOOL_API_KEY }}
           ITICK_API_KEY: ${{ secrets.ITICK_API_KEY }}
           ITICK_BUILD_SYMBOLS: ${{ vars.ITICK_BUILD_SYMBOLS }}
           BLS_CONTACT_EMAIL: ${{ secrets.BLS_CONTACT_EMAIL }}

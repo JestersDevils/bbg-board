@@ -156,6 +156,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .d.ok { color:var(--bb-up); } .d.warn { color:#e6c200; } .d.bad { color:var(--bb-dn); } .d.off { color:#666; }
 #feeds { max-width:min(860px,96vw); width:100%; }
 #feeds-rows tr.grp td { color:var(--bb-amber); padding-top:8px; }
+.bb-sub { color:var(--bb-amber); font-size:11px; font-weight:400; margin:10px 0 2px; letter-spacing:.04em; text-transform:uppercase; }
 </style>
 </head>
 <body>
@@ -275,14 +276,19 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
     </section>
 
     <section class="bb-panel wide" id="scds-panel">
-      <h2 class="bb-h"><span>SOVEREIGN CDS · 5Y</span><small id="scds-sub">—</small></h2>
-      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Name</th><th>Tenor</th><th>Spread (bp)</th><th>1D (bp)</th><th>1W (bp)</th><th>1M (bp)</th><th class="l">Trend</th><th>Last update</th></tr></thead><tbody id="scds-rows"></tbody></table>
+      <h2 class="bb-h"><span>SOVEREIGN CREDIT · G10 DEFAULT SPREADS</span><small id="scds-sub">—</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Country</th><th class="l">Rating</th><th>Default spread (bp)</th><th>1W (bp)</th><th>1M (bp)</th><th>Country risk prem. (bp)</th><th>5Y CDS (bp)</th><th class="l">Trend</th><th>As of</th></tr></thead><tbody id="scds-rows"></tbody></table>
         <p class="bb-note" id="scds-note"></p></div>
     </section>
 
     <section class="bb-panel wide" id="ccds-panel">
-      <h2 class="bb-h"><span>MEGA-CAP CDS · 5Y</span><small id="ccds-sub">—</small></h2>
-      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Name</th><th>Tenor</th><th>Spread (bp)</th><th>1D (bp)</th><th>1W (bp)</th><th>1M (bp)</th><th class="l">Trend</th><th>Last update</th></tr></thead><tbody id="ccds-rows"></tbody></table>
+      <h2 class="bb-h"><span>CORPORATE CREDIT · SPREADS + DEFAULT PROBABILITIES</span><small id="ccds-sub">—</small></h2>
+      <div class="bb-body bb-tw">
+        <table><thead><tr><th class="l">Credit spread index</th><th>Spread (bp)</th><th>1D (bp)</th><th>1W (bp)</th><th>1M (bp)</th><th class="l">Trend</th><th>As of</th></tr></thead><tbody id="cspr-rows"></tbody></table>
+        <h3 class="bb-sub" id="cpd-title">Implied default probabilities</h3>
+        <table><thead id="cpd-head"></thead><tbody id="cpd-rows"></tbody></table>
+        <h3 class="bb-sub">Single-name CDS · 5Y</h3>
+        <table><thead><tr><th class="l">Name</th><th>Tenor</th><th>Spread (bp)</th><th>1D (bp)</th><th>1W (bp)</th><th>1M (bp)</th><th class="l">Trend</th><th>Last update</th></tr></thead><tbody id="ccds-rows"></tbody></table>
         <p class="bb-note" id="ccds-note"></p></div>
     </section>
 
@@ -1271,16 +1277,46 @@ window.MM_LIVE = (() => {
   function renderCds(m) {
     const c = m.cds !== undefined ? m.cds : (state.extras || {}).cds;
     const risk = (v) => (bad(v) || +v === 0 ? 'flat' : v > 0 ? 'dn' : 'up');            // widening is bad news
-    const cols = [{ f: 'name', cls: 'l sym' }, { f: 'tenor' }, { f: 'value_bp', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(1)), cls: 'surp' },
+    const bpv = (v) => (bad(v) ? '—' : (+v).toFixed(1));
+    const feeds = (m.feeds || (state.extras || {}).feeds) || [];
+    const fd = (id) => feeds.find((f) => f.id === id);
+    const why = (id, secret) => { const f = fd(id); return f ? (f.ok === null ? `add the ${secret} GitHub secret.` : f.detail) : 'waiting for the next data build.'; };
+    const day = (v) => (v ? (/T/.test(v) ? fx.time(v) + ' ET' : fx.date(String(v).slice(0, 10))) : '—');
+    // sovereign: Eulerpool default spreads (MacroFinance CDS alongside where quoted)
+    const sov = c && c.sovereign, epSov = c && c.sovereign_source;
+    if (epSov) {
+      fill($('scds-rows'), sov, [{ f: 'name', cls: 'l sym' }, { f: 'rating', cls: 'l' }, { f: 'value_bp', fmt: (v, r) => (bad(v) ? r.missing || '—' : bpv(v)), cls: 'surp' },
+        { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { f: 'crp_bp', fmt: bpv },
+        { f: 'cds_bp', fmt: bpv, cls: 'nm' }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }]);
+      $('scds-sub').textContent = 'Eulerpool country risk' + (sov.some((r) => r.cds_bp != null) ? ' + MacroFinance CDS' : '');
+      $('scds-note').textContent = 'Default spread = the extra yield a country pays for its credit risk, set from its rating (Damodaran method, updated weekly). Country risk premium = default spread scaled for equity risk. 5Y CDS = traded CDS where MacroFinance quotes it. Red = widening, green = tightening.';
+    } else {
+      fill($('scds-rows'), sov, [{ f: 'name', cls: 'l sym' }, { f: 'tenor', cls: 'l' }, { f: 'value_bp', fmt: bpv, cls: 'surp' }, { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) },
+        { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { f: 'x', fmt: () => '—' }, { f: 'x', fmt: () => '—' }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }],
+        state.loading ? 'Loading…' : 'Sovereign spreads not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+      $('scds-sub').textContent = sov && sov.length ? 'MacroFinance CDS' : '—';
+      $('scds-note').textContent = 'Spread = annual cost of 5-year default protection in basis points. Red = widening, green = tightening.';
+    }
+    // corporate: credit spread indices, default probabilities, single-name CDS
+    fill($('cspr-rows'), c && c.spreads, [{ f: 'name', cls: 'l sym' }, { f: 'value_bp', fmt: bpv, cls: 'surp' }, { f: 'chg_bp', fmt: fx.bp, cls: (r) => risk(r.chg_bp) },
+      { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }],
+      state.loading ? 'Loading…' : 'Credit spreads not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+    const dp = c && c.default_probabilities, rows = (dp && dp.rows) || [];
+    const hz = [...new Set(rows.flatMap((r) => Object.keys(r.horizons || {})))].sort((a, b) => parseInt(a) - parseInt(b));
+    $('cpd-head').replaceChildren(el('tr', null, el('th', { className: 'l', textContent: 'Credit bucket' }), el('th', { textContent: 'Spread (bp)' }),
+      ...hz.map((h) => el('th', { textContent: h + ' default prob.' }))));
+    fill($('cpd-rows'), rows, [{ f: 'bucket', cls: 'l sym' }, { f: 'spread_bp', fmt: bpv }, ...hz.map((h) => ({ f: 'horizons', fmt: (o) => (o && o[h] != null ? o[h].toFixed(2) + '%' : '—'), cls: 'surp' }))],
+      state.loading ? 'Loading…' : 'Default probabilities not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+    $('cpd-title').textContent = 'Implied default probabilities' + (dp ? ` · cumulative, ${Math.round((dp.recovery || 0.4) * 100)}% recovery` : '');
+    const corp = c && c.corporate;
+    fill($('ccds-rows'), corp, [{ f: 'name', cls: 'l sym' }, { f: 'tenor' }, { f: 'value_bp', fmt: bpv, cls: 'surp' },
       { f: 'chg_bp', fmt: fx.bp, cls: (r) => risk(r.chg_bp) }, { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) },
-      { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: (v) => (v ? fx.time(v) + ' ET' : '—') }];
-    const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'cds');
-    const why = feed ? (feed.ok === null ? 'Add the MACROFINANCE_API_KEY GitHub secret.' : feed.detail) : 'Waiting for the next data build.';
-    [['scds', c && c.sovereign], ['ccds', c && c.corporate]].forEach(([id, rows]) => {
-      fill($(id + '-rows'), rows, cols, state.loading ? 'Loading…' : 'CDS data not available yet: ' + why);
-      $(id + '-sub').textContent = rows && rows.length ? (c.source || 'macrofinance.ai') + ' · ' + rows.length + ' names' : '—';
-      $(id + '-note').textContent = 'Spread = annual cost of 5-year default protection in basis points. Red = widening (more perceived credit risk), green = tightening.' + (c && c.note ? ' ' + c.note : '');
-    });
+      { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: (v) => (v ? fx.time(v) + ' ET' : '—') }],
+      state.loading ? 'Loading…' : 'Single-name CDS not available: ' + why('cds', 'MACROFINANCE_API_KEY'));
+    $('ccds-sub').textContent = [c && c.spreads && c.spreads.length ? 'Eulerpool' : '', corp && corp.length ? 'MacroFinance' : ''].filter(Boolean).join(' + ') || '—';
+    $('ccds-note').textContent = 'Credit spreads = extra yield on corporate bonds over Treasuries (ICE BofA option-adjusted spreads and Moody\'s Baa/Aaa, via FRED). ' +
+      'Default probabilities are implied from those spreads with a constant hazard rate: P(default by t) = 1 − exp(−spread ÷ (1 − recovery) × t). ' +
+      'Single names: 5Y CDS where MacroFinance quotes it. Red = widening (more credit risk), green = tightening.' + (c && c.note ? ' ' + c.note : '');
   }
 
   // ---------- funding conditions + full economy (Massive /fed/v1) ----------

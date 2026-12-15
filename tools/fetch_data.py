@@ -329,7 +329,7 @@ def main(out):
     ny = sum(1 for q in quotes.values() if q.get('src') != 'iTick')
     mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
     FEEDS = [('Prices', 'itick', 'iTick real-time quotes'), ('Prices', 'massive', 'Massive futures settlements'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
-             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
+             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'eulerpool', 'Eulerpool credit (sovereign spreads, credit spreads, default probabilities)'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'massive_events', 'Massive corporate events (earnings, dividends)'), ('Calendar', 'massive_economy', 'Massive funding conditions + economy'),
              ('Calendar', 'econ_indicators', 'Economic data (cache)'), ('Calendar', 'massive_econ', 'Massive economic data'),

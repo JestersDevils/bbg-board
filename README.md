@@ -132,7 +132,7 @@ are recalculated from each new futures price. The header shows each live source:
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
 
-### Optional secrets: ITICK_API_KEY, MASSIVE_API_KEY, MACROFINANCE_API_KEY
+### Optional secrets: ITICK_API_KEY, MASSIVE_API_KEY, EULERPOOL_API_KEY, MACROFINANCE_API_KEY
 - **ITICK_API_KEY** (itick.org, free plan on `api-free.itick.org`): used by the Cloudflare Worker; the build only
   calls iTick if the `ITICK_BUILD_SYMBOLS` repository variable lists symbols (e.g. `ES=F,NQ=F,CL=F`). For live quotes on the website, put the
   same key in the Cloudflare Worker: see [docs/cloudflare-worker-setup.md](docs/cloudflare-worker-setup.md).
@@ -141,6 +141,11 @@ can't read Yahoo directly (no CORS), which is why futures/indices need the relay
   for ES, NQ, YM and RTY, used as the previous close for the day's change (the FEEDS dialog shows the contract and session).
   It also supplies the economic data listed above. The plan allows 5 calls a minute, so the build spaces its calls 12.5 s apart.
   It caches settlements for 3 hours and economic data for a day, or until a covered release comes out.
+- **EULERPOOL_API_KEY** (eulerpool.com, sent only to `api.eulerpool.com`). It feeds the credit windows, three calls refreshed every 12 hours:
+  - **Sovereign Credit:** G10 default spreads, ratings and country risk premiums from `/api/1/macro/country-risk`, which uses the Damodaran method and updates weekly.
+  - **Corporate Credit:** corporate credit spread indices from `/api/1/macro/credit-spreads` (ICE BofA OAS and Moody's Baa/Aaa, via FRED), plus implied default probabilities by credit bucket from `/api/1/fixed-income/default-probabilities`.
+
+  The build keeps its own history, for 1W/1M changes and trend lines. MacroFinance's traded 5Y CDS still appear where it quotes them.
 - **MACROFINANCE_API_KEY** (macrofinance.ai, [API reference](https://macrofinance.ai/financial-data/api/)): fills the
   Sovereign CDS and Mega-cap CDS windows from `/api/securities_movers?asset_class=credit`, refreshed once a day.
   That table needs a MacroFinance trial or paid plan; on a free plan the FEEDS dialog shows the 403 and the build
