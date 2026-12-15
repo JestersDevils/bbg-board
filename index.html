@@ -49,7 +49,7 @@
         <div class="bb-controls">
           <label>Region <select id="cal-country"><option value="USD">US only</option><option value="major">US + majors (EUR, GBP, JPY, CNY, CAD)</option><option value="all">All</option></select></label>
           <label>Impact <select id="cal-impact"><option value="hm">High + Medium</option><option value="h">High only</option><option value="all">All</option></select></label>
-          <label><input type="checkbox" id="cal-earnings" checked> Earnings</label>
+          <label><input type="checkbox" id="cal-earnings" checked> Earnings + corporate</label>
           <label><input type="checkbox" id="cal-holidays" checked> Market holidays</label>
         </div>
         <div class="bb-tw bb-scroll"><table><thead><tr><th class="l">Time</th><th class="l">Ctry</th><th class="l">Event</th><th class="l">Impact</th><th>Actual</th><th>Forecast</th><th class="l">vs forecast</th><th>Previous</th></tr></thead><tbody id="cal-rows"></tbody></table></div>
@@ -66,10 +66,27 @@
     </section>
 
     <section class="bb-panel" id="indicators-panel">
-      <h2 class="bb-h"><span>LATEST US ECONOMIC DATA</span><small>Alpha Vantage</small></h2>
+      <h2 class="bb-h"><span>LATEST US ECONOMIC DATA</span><small>Massive + Alpha Vantage</small></h2>
       <div class="bb-body bb-tw">
         <table><thead><tr><th class="l">Indicator</th><th>Latest</th><th>Prior</th><th>Period</th><th class="l">Source</th></tr></thead><tbody id="ind-rows"></tbody></table>
         <p class="bb-note" id="ind-note"></p>
+      </div>
+    </section>
+
+    <section class="bb-panel wide" id="funding-panel">
+      <h2 class="bb-h"><span>FUNDING CONDITIONS · OVERNIGHT RATES</span><small id="fund-sub">Massive</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi" id="fund-kpis"></div>
+        <div class="bb-tw"><table><thead><tr><th class="l">Rate</th><th>Latest</th><th>1D</th><th>1W</th><th>1M</th><th>25th–75th</th><th>Volume $bn</th><th>As of</th><th class="l">What it is</th></tr></thead><tbody id="fund-rows"></tbody></table></div>
+        <p class="bb-note" id="fund-note"></p>
+      </div>
+    </section>
+
+    <section class="bb-panel wide" id="economy-panel">
+      <h2 class="bb-h"><span>US ECONOMY · ALL SERIES</span><small id="econ-sub">Massive</small></h2>
+      <div class="bb-body bb-tw bb-scroll">
+        <table><thead><tr><th class="l">Indicator</th><th>Latest</th><th>Prior</th><th>Change</th><th>Period</th><th class="l">Source</th></tr></thead><tbody id="econ-rows"></tbody></table>
+        <p class="bb-note" id="econ-note"></p>
       </div>
     </section>
 

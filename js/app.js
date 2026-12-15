@@ -151,6 +151,7 @@
     if (!liveOnly) renderEvents(m.calendar ? m : state.extras || {});
     renderCrypto(m);
     if (!liveOnly) renderCds(m);
+    if (!liveOnly) renderMassiveEcon(m);
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
@@ -296,7 +297,7 @@
     if (!cal) { fill($('cal-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8], state.loading ? 'Loading…' : 'Calendar unavailable (it comes with the free snapshot).'); }
     else {
       const ok = (e) => {
-        if (e.kind === 'earnings') return v.earnings;
+        if (e.kind === 'earnings' || e.kind === 'corporate') return v.earnings;
         if (e.kind === 'holiday') return v.holidays;
         if (v.country === 'USD' && e.country !== 'USD') return false;
         if (v.country === 'major' && !MAJOR.has(e.country)) return false;
@@ -313,7 +314,7 @@
         const d = etDay(e.time);
         if (d !== day) { day = d; tb.append(el('tr', { className: 'day' }, el('td', { colSpan: 8, textContent: d.toUpperCase() }))); }
         const tr = el('tr', { className: i < nextIdx || nextIdx === -1 ? 'past' : i === nextIdx ? 'next' : '' },
-          el('td', { className: 'l', textContent: e.all_day ? (e.kind === 'earnings' ? 'TBA' : 'All day') : etTime(e.time) }),
+          el('td', { className: 'l', textContent: e.all_day ? (e.kind === 'earnings' ? 'TBA' : e.kind === 'corporate' ? '—' : 'All day') : etTime(e.time) }),
           el('td', { className: 'l sym', textContent: e.country || '' }),
           el('td', { className: 'ev', textContent: e.title }),
           el('td', { className: 'l' }, el('span', { className: 'imp ' + String(e.impact || '').replace(/\s/g, '-'), textContent: e.impact || '' })),
@@ -484,6 +485,56 @@
       $(id + '-sub').textContent = rows && rows.length ? (c.source || 'macrofinance.ai') + ' · ' + rows.length + ' names' : '—';
       $(id + '-note').textContent = 'Spread = annual cost of 5-year default protection in basis points. Red = widening (more perceived credit risk), green = tightening.' + (c && c.note ? ' ' + c.note : '');
     });
+  }
+
+  // ---------- funding conditions + full economy (Massive /fed/v1) ----------
+  function renderMassiveEcon(m) {
+    const x = m.massive_economy !== undefined ? m.massive_economy : (state.extras || {}).massive_economy;
+    const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'massive_economy');
+    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null ? 'add the MASSIVE_API_KEY GitHub secret.' : feed.detail) : 'waiting for the next data build.');
+    const per = (d) => (!d ? '—' : /-01$/.test(d) ? d.slice(0, 7) : fx.date ? fx.date(d) : d);
+    const f = x && x.funding;
+    // funding
+    if (!f || !f.rows || !f.rows.length) {
+      $('fund-kpis').replaceChildren(); $('fund-sub').textContent = '—'; $('fund-note').textContent = '';
+      fill($('fund-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8, 9], why);
+    } else {
+      const v = Object.fromEntries(f.rows.map((r) => [r.id, r])), sp = f.spreads || {};
+      const k = (label, val, extra) => el('div', null, el('span', { textContent: label }), el('b', null, val, extra || ''));
+      const sbp = (b) => (b == null ? '—' : (b > 0 ? '+' : '') + b.toFixed(0) + 'bp');
+      $('fund-kpis').replaceChildren(
+        k('Fed funds target', f.range ? f.range[0].toFixed(2) + '–' + f.range[1].toFixed(2) + '%' : '—'),
+        k('EFFR', v.effective_fed_funds_rate ? v.effective_fed_funds_rate.value.toFixed(2) + '%' : '—'),
+        k('SOFR', v.secured_overnight_financing_rate ? v.secured_overnight_financing_rate.value.toFixed(2) + '%' : '—'),
+        k('SOFR − IORB', el('span', { className: sp.sofr_iorb > 0 ? 'dn' : 'flat', textContent: sbp(sp.sofr_iorb) })),
+        k('Last policy move', f.last_move ? (f.last_move.bp > 0 ? '+' : '') + f.last_move.bp + 'bp ' : '—', f.last_move ? el('span', { className: 'nm', textContent: '(' + fx.date(f.last_move.date) + ')' }) : null));
+      const rate = (r) => r.kind === 'rate';
+      const val = (n, r) => (n == null ? '—' : rate(r) ? n.toFixed(2) + '%' : '$' + n.toFixed(n < 10 ? 3 : 1) + 'bn');
+      const ch = (n, r) => (n == null ? '—' : rate(r) ? fx.bp(n) : (n > 0 ? '+' : '') + n.toFixed(Math.abs(n) < 10 ? 2 : 0));
+      const dir = (n) => (n == null || n === 0 ? 'flat' : n > 0 ? 'up' : 'dn');
+      fill($('fund-rows'), f.rows, [{ f: 'name', cls: 'l sym' }, { f: 'value', fmt: val }, { f: 'chg_1d', fmt: ch, cls: (r) => dir(r.chg_1d) },
+        { f: 'chg_1w', fmt: ch, cls: (r) => dir(r.chg_1w) }, { f: 'chg_1m', fmt: ch, cls: (r) => dir(r.chg_1m) },
+        { f: 'p25', fmt: (p, r) => (p == null || r.p75 == null ? '—' : p.toFixed(2) + '–' + r.p75.toFixed(2)) },
+        { f: 'volume', fmt: (n) => (n == null ? '—' : Math.round(n).toLocaleString()) }, { f: 'date', fmt: per }, { f: 'note', cls: 'l nm' }]);
+      $('fund-sub').textContent = 'as of ' + per(f.date) + ' · Massive';
+      $('fund-note').textContent = 'Rate changes in basis points, amounts in $bn. SOFR above IORB, or a widening 25th–75th band, signals tighter funding; heavy ON RRP use signals excess cash.' +
+        (f.last_move ? ` Last FOMC move: ${f.last_move.from[0].toFixed(2)}–${f.last_move.from[1].toFixed(2)}% → ${f.last_move.to[0].toFixed(2)}–${f.last_move.to[1].toFixed(2)}% on ${fx.date(f.last_move.date)}.` : '') +
+        (x.saved ? ` Fetched ${fx.ago(x.saved)}.` : '');
+    }
+    // economy
+    const e = x && x.economy, tb = $('econ-rows');
+    if (!e || !e.length) { fill(tb, null, [1, 2, 3, 4, 5, 6], why); $('econ-sub').textContent = '—'; $('econ-note').textContent = ''; return; }
+    const fv = (n, r) => (n == null ? '—' : r.unit === '%' ? n.toFixed(2) + '%' : r.unit === 'bp' ? n.toFixed(0) + 'bp' : r.unit === 'M' ? n.toFixed(2) + 'M' : r.unit === '$' ? '$' + n.toFixed(2) : n.toFixed(1));
+    const fc = (n, r) => (n == null ? '—' : Math.abs(n) < 0.005 ? '0.00' : r.group === 'Treasury yields' && r.unit === '%' ? fx.bp(n * 100) + 'bp' : (n > 0 ? '+' : '') + n.toFixed(r.unit === 'bp' ? 0 : 2) + (r.unit === 'bp' ? 'bp' : r.unit === '%' ? 'pp' : ''));
+    let grp = null; const rows = [];
+    e.forEach((r) => {
+      if (r.group !== grp) { grp = r.group; rows.push(el('tr', { className: 'day' }, el('td', { colSpan: 6, textContent: grp.toUpperCase() }))); }
+      rows.push(el('tr', null, el('td', { className: 'l', textContent: r.name }), el('td', { textContent: fv(r.value, r) }), el('td', { className: 'nm', textContent: fv(r.prev, r) }),
+        el('td', { className: r.chg == null || Math.abs(r.chg) < 0.005 ? 'flat' : r.chg > 0 ? 'up' : 'dn', textContent: fc(r.chg, r) }), el('td', { textContent: per(r.date) }), el('td', { className: 'l nm', textContent: r.note || '' })));
+    });
+    tb.replaceChildren(...rows);
+    $('econ-sub').textContent = e.length + ' series · Massive';
+    $('econ-note').textContent = (x.source || 'Massive') + '. YoY/MoM computed from the index levels. Up/down colours show direction only, not good or bad.' + (x.saved ? ` Fetched ${fx.ago(x.saved)}; refreshed every 6 h.` : '');
   }
 
   // ---------- crypto (live from CoinGecko, snapshot as fallback) ----------

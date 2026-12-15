@@ -182,6 +182,21 @@ def add_surprise(e):
     p = _num(e.get('previous'))
     if p is not None: e['vs_prev'] = 'up' if a > p else 'down' if a < p else 'flat'
 
+def massive_corporate(now, start, end, errors):
+    """Massive /tmx/v1/corporate-events for the large caps (cached 6 h). None when there is no key or the plan lacks it."""
+    import massive
+    if not massive.key(): mark('massive_events', None, 'MASSIVE_API_KEY secret not set'); return None
+    a, b = (now - pd.Timedelta(days=1)).date().isoformat(), (now + pd.Timedelta(days=8)).date().isoformat()
+    n = len(errors)
+    data, _ = cached('massive_events', 6, lambda: massive.corporate_events(a, b, LARGE), errors, retry_hours=24)
+    new = ' '.join(errors[n:])
+    if re.search(r'NOT_ENTITLED|NOT_AUTHORIZED|HTTP 403|not entitled|plan', new, re.I):
+        del errors[n:]                                   # an expected plan limit, not a fault: report it in FEEDS only
+        mark('massive_events', None, 'corporate events are not in your Massive plan (massive.com/pricing); using Finnhub / Alpha Vantage')
+        return None
+    if data: mark('massive_events', True, f"{len(data['earnings'])} earnings dates, {len(data['corporate'])} other events")
+    return data
+
 def build_calendar(now, errors):
     start, end = now - pd.Timedelta(days=1), now + pd.Timedelta(days=7)
     events = []
@@ -201,8 +216,18 @@ def build_calendar(now, errors):
     ern, src = None, 'Alpha Vantage'
     if FH_KEY:
         ern, _ = cached('fh_earnings', 1, lambda: finnhub_earnings(now), errors, retry_hours=1); src = 'Finnhub'
+    mx = massive_corporate(now, start, end, errors)
+    if mx and mx.get('earnings'):
+        est = {(r['symbol'], r['date']): r for r in ern or []}        # Finnhub adds EPS estimate / actual where it has them
+        ern = [dict(r, estimate=(est.get((r['symbol'], r['date'])) or {}).get('estimate'), actual=(est.get((r['symbol'], r['date'])) or {}).get('actual'),
+                    timing=r.get('timing') or (est.get((r['symbol'], r['date'])) or {}).get('timing')) for r in mx['earnings']]
+        src = 'Massive (Wall Street Horizon)' + (' + Finnhub EPS' if est else '')
     if not ern:
         ern, _ = cached('av_earnings', 24, earnings, errors); src = 'Alpha Vantage'
+    for r in (mx or {}).get('corporate') or []:
+        events.append({'time': pd.Timestamp(r['date'] + 'T12:00:00', tz='America/New_York').isoformat(), 'country': 'USD',
+                       'title': f"{r['symbol']} {r['type'].lower()}" + (f": {r['title']}" if r['title'] and r['title'] != r['type'] else ''),
+                       'impact': 'Corporate', 'kind': 'corporate', 'source': 'Massive (Wall Street Horizon)', 'symbol': r['symbol'], 'all_day': True, 'url': r.get('url')})
     for r in ern or []:
         when = {'pre-market': 'T08:00:00', 'post-market': 'T16:05:00'}.get((r.get('timing') or '').lower(), 'T12:00:00')
         events.append({'time': pd.Timestamp(r['date'] + when, tz='America/New_York').isoformat(), 'country': 'USD',
@@ -394,4 +419,9 @@ def build_all(now, errors):
     out['indicators'] = {'items': data or [], 'saved': pd.Timestamp(saved, unit='s', tz='UTC').isoformat() if saved else None,
                          'source': ' + '.join(sorted({i.get('src') or 'Alpha Vantage' for i in data or []})) + ' economic data (BLS, BEA, Census, Federal Reserve)'}
     out['av'] = {'key_present': bool(AV_KEY), 'calls_this_run': _av_calls['n']}
+    import massive                                      # funding conditions + full economy windows
+    if massive.key():
+        mx, saved = cached('massive_economy', 6, massive.economy, errors, retry_hours=2)
+        out['massive_economy'] = dict(mx or {}, saved=pd.Timestamp(saved, unit='s', tz='UTC').isoformat() if saved else None) if mx else None
+    else: mark('massive_economy', None, 'MASSIVE_API_KEY secret not set'); out['massive_economy'] = None
     return out

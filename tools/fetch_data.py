@@ -331,7 +331,8 @@ def main(out):
     FEEDS = [('Prices', 'itick', 'iTick real-time quotes'), ('Prices', 'massive', 'Massive futures settlements'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
              ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'cds', 'macrofinance.ai CDS'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
-             ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'econ_indicators', 'Economic data (cache)'), ('Calendar', 'massive_econ', 'Massive economic data'),
+             ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'massive_events', 'Massive corporate events (earnings, dividends)'), ('Calendar', 'massive_economy', 'Massive funding conditions + economy'),
+             ('Calendar', 'econ_indicators', 'Economic data (cache)'), ('Calendar', 'massive_econ', 'Massive economic data'),
              ('Calendar', 'av_indicators', 'Alpha Vantage economic data'),
              ('Calendar', 'ff_thisweek', 'Forex Factory calendar'), ('Calendar', 'fomc_schedule', 'Fed FOMC calendar'), ('Calendar', 'bls_schedule', 'BLS release schedule')]
     feeds = [{'group': g, 'id': k, 'name': n, 'ok': STATUS[k]['ok'], 'detail': STATUS[k]['detail'],
