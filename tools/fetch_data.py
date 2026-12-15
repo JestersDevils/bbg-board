@@ -35,8 +35,7 @@ add('commodities', [('CL=F', 'CL1', 'WTI crude'), ('BZ=F', 'CO1', 'Brent crude')
 add('yields', [('^IRX', 'US 3M', '13-week T-bill'), ('2YY=F', 'US 2Y', '2-year (CBOT yield)'), ('^FVX', 'US 5Y', '5-year'), ('^TNX', 'US 10Y', '10-year'), ('^TYX', 'US 30Y', '30-year')], 'yield')
 add('vol', [('^VIX9D', 'VIX9D', 'CBOE 9-day volatility'), ('^VIX3M', 'VIX3M', 'CBOE 3-month volatility'), ('^VVIX', 'VVIX', 'Volatility of VIX')], 'cash')
 add('crypto', [('BTC-USD', 'BTC', 'Bitcoin'), ('ETH-USD', 'ETH', 'Ethereum'), ('XRP-USD', 'XRP', 'XRP'), ('BNB-USD', 'BNB', 'BNB'), ('SOL-USD', 'SOL', 'Solana'),
-                ('DOGE-USD', 'DOGE', 'Dogecoin'), ('ADA-USD', 'ADA', 'Cardano'), ('TRX-USD', 'TRX', 'TRON'), ('AVAX-USD', 'AVAX', 'Avalanche'), ('LINK-USD', 'LINK', 'Chainlink'),
-                ('LTC-USD', 'LTC', 'Litecoin'), ('DOT-USD', 'DOT', 'Polkadot')], 'crypto')
+                ('DOGE-USD', 'DOGE', 'Dogecoin'), ('ADA-USD', 'ADA', 'Cardano'), ('TRX-USD', 'TRX', 'TRON'), ('AVAX-USD', 'AVAX', 'Avalanche'), ('LINK-USD', 'LINK', 'Chainlink')], 'crypto')
 USD_BASE = {'DX-Y.NYB', 'JPY=X', 'CAD=X', 'CHF=X', 'CNY=X', 'MXN=X'}  # quote up = USD stronger
 PAIRS = [('^GSPC', 'ES=F'), ('^NDX', 'NQ=F'), ('^DJI', 'YM=F'), ('^RUT', 'RTY=F')]
 TAPE = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', '^VIX', '^TNX', 'DX-Y.NYB', 'CL=F', 'GC=F', 'HG=F', 'NG=F', 'BTC-USD', 'ETH-USD']

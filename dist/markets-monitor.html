@@ -267,7 +267,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
     </section>
 
     <section class="bb-panel wide" id="crypto-panel">
-      <h2 class="bb-h"><span>CRYPTOCURRENCIES · TOP BY MARKET CAP</span><small id="cx-sub">—</small></h2>
+      <h2 class="bb-h"><span>CRYPTOCURRENCIES · TOP 10 BY MARKET CAP</span><small id="cx-sub">—</small></h2>
       <div class="bb-body">
         <div class="bb-kpi" id="cx-kpis"></div>
         <div class="bb-tw"><table><thead><tr><th>#</th><th>Coin</th><th class="l">Name</th><th>Price (USD)</th><th>1h</th><th>24h</th><th>7d</th><th>24h high</th><th>24h low</th><th>Market cap</th><th>24h volume</th><th class="l">7 days</th></tr></thead><tbody id="cx-rows"></tbody></table></div>
@@ -1375,7 +1375,7 @@ window.MM_LIVE = (() => {
         fetch(C.cryptoApi + '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=40&page=1&sparkline=true&price_change_percentage=1h,24h,7d', { cache: 'no-store' }),
         fetch(C.cryptoApi + '/global', { cache: 'no-store' }).catch(() => null)]);
       if (!mk.ok) throw new Error('CoinGecko ' + mk.status + (mk.status === 429 ? ' (rate limit, retry in a minute)' : ''));
-      const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 15);
+      const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 10);
       const g = gl && gl.ok ? (await gl.json()).data : null;
       state.crypto = { rows, global: g, time: new Date().toISOString() }; state.cryptoErr = null;
       Object.entries(state.live || {}).forEach(([k, d]) => { if (/-USD$/.test(k) && d.time && Date.parse(d.time) > Date.now() - 120000) onTick(k, d); });

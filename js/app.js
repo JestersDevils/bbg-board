@@ -575,7 +575,7 @@
         fetch(C.cryptoApi + '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=40&page=1&sparkline=true&price_change_percentage=1h,24h,7d', { cache: 'no-store' }),
         fetch(C.cryptoApi + '/global', { cache: 'no-store' }).catch(() => null)]);
       if (!mk.ok) throw new Error('CoinGecko ' + mk.status + (mk.status === 429 ? ' (rate limit, retry in a minute)' : ''));
-      const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 15);
+      const rows = (await mk.json()).filter((c) => !STABLE.has(String(c.symbol).toLowerCase()) && !(WRAPPED.test(String(c.symbol).toLowerCase()) && !['eth', 'btc', 'sol', 'bnb'].includes(String(c.symbol).toLowerCase()))).slice(0, 10);
       const g = gl && gl.ok ? (await gl.json()).data : null;
       state.crypto = { rows, global: g, time: new Date().toISOString() }; state.cryptoErr = null;
       Object.entries(state.live || {}).forEach(([k, d]) => { if (/-USD$/.test(k) && d.time && Date.parse(d.time) > Date.now() - 120000) onTick(k, d); });
