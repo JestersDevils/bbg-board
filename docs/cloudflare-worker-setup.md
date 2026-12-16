@@ -82,15 +82,14 @@ minutes; until then the Worker serves Yahoo prices and reports "no scheduled run
    - No `iTick` at all: the `ITICK_API_KEY` secret isn't set on this worker.
 
 ## 6. Connect the dashboard
-1. Open the dashboard: <https://jestersdevils.github.io/bbg-board/>.
-2. Click **⚙ SETTINGS**.
-3. In **Live streaming**, make sure **Stream live prices** is ticked.
-4. Paste the worker address (without `/live`) into **Live quote proxy URL**.
-5. Leave **Proxy poll every (seconds)** at 15, or blank. Click **SAVE**.
-6. Click **FEEDS** in the header. **Quote relay** should say *working*, with *iTick + Yahoo via relay*. Prices that
-   arrive from the relay flash as they change.
+Nothing to do: the Worker address is built into the app (`dataWorker` in `js/config.js`), so every browser and device
+uses it for live quotes, the Finnhub stock stream and `/data` with no Settings changes. If you rename or move the
+Worker, change that one line.
 
-Do steps 2–5 on each device or browser you use; the setting is saved per browser.
+- **Finnhub stream:** the dashboard connects to `wss://<worker>/stream`; the Worker opens Finnhub's stream with its
+  `FINNHUB_API_KEY` secret and passes trades back, so the key never reaches a browser. A Finnhub key typed in Settings
+  still overrides this.
+- Click **FEEDS** in the header. **Stock stream** should say *Finnhub via Worker* and **Quote relay** *iTick + Yahoo via relay*.
 
 ## Notes
 - **Free limits:** Cloudflare's free plan allows 100,000 requests a day; one open screen polling every 15 s uses

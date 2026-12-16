@@ -25,7 +25,7 @@
 // Optional plain-text variables: ITICK_HOST (default https://api-free.itick.org), ITICK_SYMBOLS, ITICK_CALLS (default 5),
 // ITICK_GAP_MS (default 2500), DATA_TASKS_PER_RUN (default 1), SNAPSHOT_URL (the GitHub snapshot, used once to seed history).
 
-const ALLOW_ORIGINS = ['https://jestersdevils.github.io', 'http://localhost:8080'];   // add your own if you host elsewhere
+const ALLOW_ORIGINS = ['https://jestersdevils.github.io', 'http://localhost:8080', 'null'];   // 'null' = the single-file dist/markets-monitor.html opened from disk; add your own if you host elsewhere
 const SNAPSHOT_URL = 'https://jestersdevils.github.io/bbg-board/data/market.json';
 const UA = 'Mozilla/5.0 (markets-monitor)';                // same identification the GitHub build uses
 const SECRETS = ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'];
@@ -93,6 +93,26 @@ async function itickRound(env, st) {
     }
   }
   return st;
+}
+
+// Finnhub trade stream relayed through the Worker, so the FINNHUB_API_KEY secret never reaches a browser.
+// The dashboard connects to wss://<worker>/stream and sends Finnhub's own subscribe messages; trades come back unchanged.
+async function finnhubStream(req, env, origin) {
+  if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket upgrade', { status: 426 });
+  if (!ALLOW_ORIGINS.includes(origin)) return new Response('origin not allowed', { status: 403 });
+  if (!env.FINNHUB_API_KEY) return new Response('FINNHUB_API_KEY secret not set on this Worker', { status: 503 });
+  const up = (await fetch('https://ws.finnhub.io/?token=' + encodeURIComponent(env.FINNHUB_API_KEY), { headers: { Upgrade: 'websocket' } })).webSocket;
+  if (!up) return new Response('Finnhub refused the stream', { status: 502 });
+  const [client, server] = Object.values(new WebSocketPair());
+  up.accept(); server.accept();
+  server.addEventListener('message', (e) => {             // pass on only (un)subscribe requests for plain symbols
+    try { const m = JSON.parse(e.data); if (/^(un)?subscribe$/.test(m.type) && /^[\w:.=^\-]{1,30}$/.test(m.symbol)) up.send(JSON.stringify({ type: m.type, symbol: m.symbol })); } catch (err) { /* ignore */ }
+  });
+  up.addEventListener('message', (e) => { try { server.send(e.data); } catch (err) { /* client gone */ } });
+  const shut = (ws) => () => { try { ws.close(1000, 'closed'); } catch (err) { /* already closed */ } };
+  server.addEventListener('close', shut(up)); server.addEventListener('error', shut(up));
+  up.addEventListener('close', shut(server)); up.addEventListener('error', shut(server));
+  return new Response(null, { status: 101, webSocket: client });
 }
 
 async function yahoo(sym) {
@@ -702,6 +722,7 @@ export default {
     const cors = { 'Access-Control-Allow-Origin': ALLOW_ORIGINS.includes(origin) ? origin : ALLOW_ORIGINS[0], Vary: 'Origin', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const u = new URL(req.url);
+    if (u.pathname.replace(/\/+$/, '') === '/stream') return finnhubStream(req, env, origin);
     if (u.pathname.replace(/\/+$/, '') === '/data') {
       if (!env.ITICK_KV) return new Response(JSON.stringify({ error: 'no KV namespace bound as ITICK_KV', sections: {}, feeds: [] }), { status: 503, headers: cors });
       return new Response(JSON.stringify(dataResponse(await readState(env))), { headers: cors });
