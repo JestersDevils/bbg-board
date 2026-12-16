@@ -101,8 +101,9 @@ async function finnhubStream(req, env, origin) {
   if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket upgrade', { status: 426 });
   if (!ALLOW_ORIGINS.includes(origin)) return new Response('origin not allowed', { status: 403 });
   if (!env.FINNHUB_API_KEY) return new Response('FINNHUB_API_KEY secret not set on this Worker', { status: 503 });
-  const up = (await fetch('https://ws.finnhub.io/?token=' + encodeURIComponent(env.FINNHUB_API_KEY), { headers: { Upgrade: 'websocket' } })).webSocket;
-  if (!up) return new Response('Finnhub refused the stream', { status: 502 });
+  const r = await fetch('https://ws.finnhub.io/?token=' + encodeURIComponent(env.FINNHUB_API_KEY), { headers: { Upgrade: 'websocket' } });
+  const up = r.webSocket;
+  if (!up) return new Response('Finnhub refused the stream: HTTP ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 200).replace(/token=\w+/g, 'token=***'), { status: 502 });
   const [client, server] = Object.values(new WebSocketPair());
   up.accept(); server.accept();
   server.addEventListener('message', (e) => {             // pass on only (un)subscribe requests for plain symbols
