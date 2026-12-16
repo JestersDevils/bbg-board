@@ -752,8 +752,9 @@
   function startLive() {
     const s = API.settings();
     if (s.liveOff) { MM_LIVE.stop(); return; }
-    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : '';
-    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, onTick, onStatus: liveStatus });
+    // quotes: the URL in Settings, else the bundled local server, else the built-in Cloudflare Worker
+    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : workerBase();
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: workerBase(), onTick, onStatus: liveStatus });
   }
 
   // ---------- FEEDS indicator: health of every data source ----------
@@ -767,14 +768,14 @@
     (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
     const lv = (k, name, offMsg) => { const x = live[k];
       rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
-    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey ? 'not started' : 'no Finnhub key in Settings on this device');
-    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
+    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || workerBase() ? 'not started' : 'no Finnhub key and no Worker');
+    lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'no relay: local server or Cloudflare Worker');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
     const w = state.worker, wg = 'Cloudflare Worker (data refresh)';
     if (w) {
       rows.push({ group: wg, name: 'Worker /data endpoint', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
       (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));
-    } else rows.push({ group: wg, name: 'Worker /data endpoint', st: 'off', detail: 'no Worker URL in Settings', at: null });
+    } else rows.push({ group: wg, name: 'Worker /data endpoint', st: 'off', detail: 'no Worker URL (MM_CONFIG.dataWorker)', at: null });
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
     return rows;
   }

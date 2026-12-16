@@ -427,10 +427,10 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
       <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="1800">30m</button></div>
       <fieldset class="bb-new"><legend>Live streaming (prices update as they arrive)</legend>
       <label class="bb-check"><input type="checkbox" name="liveOn"> Stream live prices</label>
-      <label>Finnhub API key (free, finnhub.io) — real-time US stocks, ETFs and FX<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
-      <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="automatic on the local server · or https://….workers.dev"></label>
+      <label>Finnhub API key — optional: the built-in Worker streams Finnhub with its own secret key<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="optional: built-in Worker (bbg-live) is used by default"></label>
       <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
-      <p class="bb-note">Crypto streams from Coinbase with no key. Stocks stream from Finnhub (free key). Futures, indices, VIX, FX, commodities and yields need a small relay because Yahoo Finance can't be read by a browser directly: the bundled local server does it automatically; for the website, deploy <code>worker/live-proxy.js</code> to a free Cloudflare Worker and paste its URL. Keys stay in this browser.</p>
+      <p class="bb-note">Everything works with no setup: crypto streams from Coinbase, and the built-in Cloudflare Worker (bbg-live) relays the Finnhub stock stream using its own secret key and polls Yahoo for futures, indices, VIX, FX, commodities and yields. The key never reaches this browser. Fill these in only to override the Worker; anything you type stays in this browser.</p>
       </fieldset>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
       <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
@@ -473,8 +473,9 @@ window.MM_CONFIG = {
   defaults: { provider: 'snapshot', refreshSec: 300, refreshMode: 'market' },
   github: { repo: 'JestersDevils/bbg-board', workflow: 'pages.yml', ref: 'main' },
   cryptoApi: 'https://api.coingecko.com/api/v3',
-  // Cloudflare Worker that refreshes news, calendar actuals, FedWatch, the Treasury curve, Massive and Eulerpool data
-  // (GET /data). The "Live quote proxy URL" in Settings, when set, is used instead.
+  // Built-in Cloudflare Worker (worker/live-proxy.js). It serves live quotes (GET /live), relays the Finnhub stock stream
+  // with its FINNHUB_API_KEY secret (wss /stream), and refreshes news, calendar actuals, FedWatch, the Treasury curve,
+  // Massive and Eulerpool data (GET /data). No setup in the browser; the "Live quote proxy URL" in Settings overrides it.
   dataWorker: 'https://bbg-live.123glenlivett.workers.dev',
 };
 </script>
@@ -530,7 +531,7 @@ window.MM_SNAPSHOT = {
 //   Finnhub WebSocket (US stocks/ETFs and FX trades; free API key in Settings)
 //   Yahoo Finance quotes polled through a small proxy: index futures, cash indices, VIX, DXY/FX,
 //   commodity futures, Treasury yields (and US stocks/ETFs when no streaming stock feed is set). The bundled local server provides it (/proxy/live); on the
-//   hosted site you can deploy worker/live-proxy.js (Cloudflare Workers, free) and paste its URL in Settings.
+//   hosted site the built-in Cloudflare Worker (MM_CONFIG.dataWorker, worker/live-proxy.js) does it, and relays the Finnhub stream with its own secret key.
 // Each source calls onTick(symbol, {last, time, high, low, volume, open}) with the snapshot's symbol names.
 window.MM_LIVE = (() => {
   const st = { sources: {}, sockets: [], timers: [], onTick: null, onStatus: null, symbols: null };
@@ -575,18 +576,19 @@ window.MM_LIVE = (() => {
 
   // ---- Finnhub (stocks/ETFs + FX) ----
   const FH_FX = { 'EURUSD=X': 'OANDA:EUR_USD', 'GBPUSD=X': 'OANDA:GBP_USD', 'JPY=X': 'OANDA:USD_JPY', 'CAD=X': 'OANDA:USD_CAD', 'CHF=X': 'OANDA:USD_CHF', 'MXN=X': 'OANDA:USD_MXN', 'CNY=X': 'OANDA:USD_CNH' };
-  function finnhub(token, stocks) {
+  // url: Finnhub directly (own key in Settings) or the Cloudflare Worker's /stream, which adds its FINNHUB_API_KEY secret
+  function finnhub(url, stocks, via) {
     const map = {}; stocks.slice(0, 40).forEach((s) => { map[s] = s; }); Object.entries(FH_FX).forEach(([y, f]) => { map[f] = y; });
-    ws('stocks', 'wss://ws.finnhub.io?token=' + encodeURIComponent(token), (s) => {
+    ws('stocks', url, (s) => {
       Object.keys(map).forEach((sym) => s.send(JSON.stringify({ type: 'subscribe', symbol: sym })));
-      setStatus('stocks', 'live', 'Finnhub (waiting for trades)');
+      setStatus('stocks', 'live', 'Finnhub' + via + ' (waiting for trades)');
     }, (m) => {
       if (m.type === 'error') return setStatus('stocks', 'error', 'Finnhub: ' + (m.msg || 'error'));
       if (m.type !== 'trade') return;
       const last = {};
       (m.data || []).forEach((t) => { if (!last[t.s] || t.t >= last[t.s].t) last[t.s] = t; });
       Object.values(last).forEach((t) => { const y = map[t.s]; if (y) tick(y, { last: +t.p, time: new Date(t.t).toISOString(), src: 'Finnhub' }); });
-      setStatus('stocks', 'live', 'Finnhub');
+      setStatus('stocks', 'live', 'Finnhub' + via);
     });
   }
 
@@ -619,14 +621,15 @@ window.MM_LIVE = (() => {
 
   function stop() { st.sockets.forEach((h) => h.close()); st.timers.forEach(clearInterval); st.sockets = []; st.timers = []; st.sources = {}; st.onStatus && st.onStatus(st.sources); }
 
-  // opts: { model, settings, proxyBase, onTick, onStatus }
+  // opts: { model, settings, proxyBase, streamBase, onTick, onStatus }
   function start(o) {
     stop();
     st.onTick = o.onTick; st.onStatus = o.onStatus;
     const s = o.settings, g = (o.model && o.model.groups) || {}, q = (o.model && o.model.quotes) || {};
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
-    if (s.finnhubKey) finnhub(s.finnhubKey, stocks);
+    if (s.finnhubKey) finnhub('wss://ws.finnhub.io?token=' + encodeURIComponent(s.finnhubKey), stocks, '');
+    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws') + '/stream', stocks, ' via Worker');
     if (o.proxyBase) {
       // whenever the stock stream is not up (no key, or refused), the relay polls the stocks/ETFs too
       const pick = () => {
@@ -1678,8 +1681,9 @@ window.MM_LIVE = (() => {
   function startLive() {
     const s = API.settings();
     if (s.liveOff) { MM_LIVE.stop(); return; }
-    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : '';
-    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, onTick, onStatus: liveStatus });
+    // quotes: the URL in Settings, else the bundled local server, else the built-in Cloudflare Worker
+    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : workerBase();
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: workerBase(), onTick, onStatus: liveStatus });
   }
 
   // ---------- FEEDS indicator: health of every data source ----------
@@ -1693,14 +1697,14 @@ window.MM_LIVE = (() => {
     (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
     const lv = (k, name, offMsg) => { const x = live[k];
       rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
-    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey ? 'not started' : 'no Finnhub key in Settings on this device');
-    lv('markets', 'Quote relay (futures, indices, FX, rates' + (s.finnhubKey ? '' : ', stocks') + ')', 'no relay: local server or Cloudflare Worker URL in Settings');
+    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || workerBase() ? 'not started' : 'no Finnhub key and no Worker');
+    lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'no relay: local server or Cloudflare Worker');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
     const w = state.worker, wg = 'Cloudflare Worker (data refresh)';
     if (w) {
       rows.push({ group: wg, name: 'Worker /data endpoint', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
       (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));
-    } else rows.push({ group: wg, name: 'Worker /data endpoint', st: 'off', detail: 'no Worker URL in Settings', at: null });
+    } else rows.push({ group: wg, name: 'Worker /data endpoint', st: 'off', detail: 'no Worker URL (MM_CONFIG.dataWorker)', at: null });
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
     return rows;
   }
