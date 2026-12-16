@@ -36,7 +36,11 @@ jobs:
           node tools/diagnose.js
       - name: Cloudflare Worker end to end
         continue-on-error: true
-        run: node tools/worker-live-check.js
+        run: |
+          W=https://bbg-live.123glenlivett.workers.dev
+          echo "== /stream without upgrade (new code answers 426)"; curl -s -i --max-time 10 "$W/stream" | head -c 400; echo
+          echo "== /stream handshake"; curl -s -i --http1.1 --max-time 8 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Origin: https://jestersdevils.github.io" "$W/stream" | head -c 600; echo
+          node tools/worker-live-check.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
