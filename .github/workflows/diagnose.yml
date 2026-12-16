@@ -34,6 +34,9 @@ jobs:
           npm i --no-save playwright@1.49.1 >/dev/null 2>&1
           npx playwright install --with-deps chromium >/dev/null 2>&1
           node tools/diagnose.js
+      - name: Cloudflare Worker end to end
+        continue-on-error: true
+        run: node tools/worker-live-check.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
