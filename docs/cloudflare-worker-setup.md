@@ -86,6 +86,8 @@ Nothing to do: the Worker address is built into the app (`dataWorker` in `js/con
 uses it for live quotes, the Finnhub stock stream and `/data` with no Settings changes. If you rename or move the
 Worker, change that one line.
 
+To deploy new Worker code later, run [claude-for-chrome-worker-update.md](claude-for-chrome-worker-update.md) in Claude in Chrome.
+
 - **Finnhub stream:** the dashboard connects to `wss://<worker>/stream`; the Worker opens Finnhub's stream with its
   `FINNHUB_API_KEY` secret and passes trades back, so the key never reaches a browser. A Finnhub key typed in Settings
   still overrides this.
