@@ -130,7 +130,7 @@ async function yahoo(sym) {
 // News: Finnhub + publisher RSS
 // ================================================================================================
 const GN = 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=';
-const RSS = [   // [source, url]: publisher RSS where offered; Google News search where the publisher has none (AP, Reuters, WSJ)
+const RSS = [   // [source, url]: publisher RSS where offered; Google News search where the publisher has none (AP, Reuters)
   ['CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html'],
   ['CNBC', 'https://www.cnbc.com/id/20910258/device/rss/rss.html'],
   ['CNBC', 'https://www.cnbc.com/id/10000664/device/rss/rss.html'],
@@ -138,7 +138,8 @@ const RSS = [   // [source, url]: publisher RSS where offered; Google News searc
   ['Financial Times', 'https://www.ft.com/global-economy?format=rss'],
   ['New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml'],
   ['New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/Economy.xml'],
-  ['Wall Street Journal', GN + encodeURIComponent('when:2d site:wsj.com (markets OR economy OR stocks OR Fed OR business)')],
+  ['Wall Street Journal', 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain'],   // WSJ's own feeds: steadier than Google News
+  ['Wall Street Journal', 'https://feeds.content.dowjones.io/public/rss/socialeconomyfeed'],
   ['MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'],
   ['AP', GN + encodeURIComponent('when:2d site:apnews.com (business OR economy OR markets OR stocks OR Fed)')],
   ['Reuters', GN + encodeURIComponent('when:2d site:reuters.com (markets OR economy OR stocks OR Fed OR business)')],
@@ -171,7 +172,7 @@ async function rssFeed(name, url) {
   return out;
 }
 
-function rssTask(part) {   // the 13 feeds in two halves, so one run stays small
+function rssTask(part) {   // the 14 feeds in two halves, so one run stays small
   const feeds = RSS.filter((_, i) => i % 2 === part);
   return async (env, st) => {
     const res = await Promise.allSettled(feeds.map(([n, u]) => rssFeed(n, u)));

@@ -6,7 +6,8 @@
 //                        run here every minute with shorter intervals (EVERY_* below), state kept in .cache/
 //   WS   /proxy/stream   ONE shared upstream stock stream for every device on the LAN: Alpaca (if its keys are set)
 //                        for US stocks, Finnhub for FX and as the fallback; sent to the app in Finnhub's message format
-//   POST /proxy/pull     rebuild data/market.json now with tools/fetch_data.py (also runs on its own, see PULL_*)
+//   POST /proxy/pull     rebuild data/market.json now with tools/fetch_data.py (also on its own every 15 min;
+//                        PULL_MARKET_MIN / PULL_OFF_MIN change it; the build caches its keyed sources)
 // Keys come only from environment variables, which server/start-local.ps1 fills from the encrypted file written by
 // server/set-keys.ps1. They are never sent to a browser, written to disk or logged. Zero dependencies; Node 22+.
 // Usage: node server/local.mjs [--port 8080] [--localhost]
@@ -43,9 +44,11 @@ const kv = {
   async get(k, type) { const v = store[k]; return v == null ? null : type === 'json' ? JSON.parse(v) : v; },
   async put(k, v) { store[k] = v; const tmp = STATE_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(store)); fs.renameSync(tmp, STATE_FILE); },
 };
-// Free-tier limits: iTick 5 calls a minute per key, shared with the Cloudflare Worker (5 every 2 min), so 2 a minute here.
+// Free-tier limits: iTick 5 calls a minute per key, shared with the Cloudflare Worker (5 every 2 min), so 1 a minute here
+// (2 hit 429 now and then).
 // Massive (5 a minute), Alpha Vantage (25 a day) and Eulerpool keep the Worker's intervals; the keyless and generous jobs run faster.
-const env = { ITICK_KV: kv, DATA_TASKS_PER_RUN: '3', ITICK_CALLS: '2', EVERY_FH: '2', EVERY_RSS0: '3', EVERY_RSS1: '3', EVERY_FF: '15', EVERY_FEDWATCH: '15', EVERY_TREASURY: '60' };
+const env = { ITICK_KV: kv, DATA_TASKS_PER_RUN: '3', ITICK_CALLS: '1', EVERY_FH: '2', EVERY_RSS0: '5', EVERY_RSS1: '5',   // Google News (AP, Reuters) answers 429 when asked more often
+   EVERY_FF: '15', EVERY_FEDWATCH: '10', EVERY_TREASURY: '30' };   // Forex Factory throttles frequent reads: 15 min
 for (const k of ['DATA_TASKS_PER_RUN', 'ITICK_CALLS', 'ITICK_SYMBOLS', 'EVERY_FH', 'EVERY_RSS0', 'EVERY_RSS1', 'EVERY_FF', 'EVERY_FEDWATCH', 'EVERY_TREASURY']) if (process.env[k]) env[k] = process.env[k];
 for (const k of ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY']) if (secret(k)) env[k] = secret(k);
 
@@ -89,11 +92,25 @@ async function live(u, res) {
   send(res, 200, { ...out, quotes });
 }
 
+// CoinGecko's free API allows a few calls a minute per IP: every device on the LAN shares one cached copy (2 min),
+// and the last good copy is served when it says 429.
+const cgCache = new Map();
+async function coingecko(sub, search, res) {
+  if (!/^(coins\/markets|global)$/.test(sub)) return send(res, 404, { message: 'unknown' });
+  const k = sub + search, hit = cgCache.get(k);
+  if (hit && Date.now() - hit.at < 120000) return send(res, 200, hit.j);
+  try {
+    const r = await fetch('https://api.coingecko.com/api/v3/' + sub + search, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (markets-monitor)' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('CoinGecko ' + r.status);
+    const j = await r.json(); cgCache.set(k, { at: Date.now(), j }); send(res, 200, j);
+  } catch (e) { if (hit) send(res, 200, hit.j); else send(res, 502, { error: e.message }); }
+}
+
 // ---------- Snapshot rebuild (tools/fetch_data.py with the keys) ----------
 const pullState = { running: false, at: null, ok: null, message: '' };
 const etParts = () => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(new Date()).map((p) => [p.type, p.value]));
 const pullEveryMin = () => { const p = etParts(), h = +p.hour % 24, wk = !['Sat', 'Sun'].includes(p.weekday);
-  return wk && h >= 4 && h < 20 ? +(process.env.PULL_MARKET_MIN || 15) : +(process.env.PULL_OFF_MIN || 60); };
+  return wk && h >= 4 && h < 20 ? +(process.env.PULL_MARKET_MIN || 15) : +(process.env.PULL_OFF_MIN || 15); };
 const snapAgeMin = () => { try { return (Date.now() - fs.statSync(SNAP).mtimeMs) / 60000; } catch (e) { return Infinity; } };
 
 function pull() {
@@ -276,6 +293,7 @@ const server = http.createServer(async (req, res) => {
       keys: Object.fromEntries(SECRET_NAMES.map((k) => [k, !!secret(k)])), stream_status: hub.status, stream_clients: hub.clients.size,
       snapshot: { age_min: Number.isFinite(snapAgeMin()) ? Math.round(snapAgeMin()) : null, next_in_min: pullEveryMin(), last: pullState } });
     if (p === '/proxy/live') return await live(u, res);
+    if (p.startsWith('/proxy/coingecko/')) return await coingecko(p.slice(17), u.search, res);
     if (p === '/proxy/data') return await data(res);
     if (p.startsWith('/proxy/')) return send(res, 404, { message: 'unknown' });
     const rel = p === '/' ? '/index.html' : decodeURIComponent(p);

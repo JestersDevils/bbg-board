@@ -27,14 +27,15 @@ loaded (yes/no only), the stream state and the last snapshot build.
 | Job | Hosted (Worker / GitHub) | Local |
 | --- | --- | --- |
 | Quote relay (Yahoo + iTick) | every 15 s per browser | every 10 s, 4 s shared cache |
-| Finnhub news / RSS | 10 min | 2 / 3 min |
-| Forex Factory, FedWatch | 60 min | 15 min |
-| Treasury curve | 2 h | 1 h |
+| Finnhub news / RSS | 10 min | 2 min / 5 min (Google News throttles) |
+| Forex Factory, FedWatch | 60 min | 15 min (Forex Factory throttles), 10 min |
+| Treasury curve | 2 h | 30 min |
 | Massive, Alpha Vantage, Eulerpool | 6 h, 24 h, 12 h | same (free-tier limits) |
-| Snapshot (`tools/fetch_data.py`) | a few GitHub builds a day | 15 min weekdays 4 AM to 8 PM ET, else hourly |
+| Snapshot (`tools/fetch_data.py`) | a few GitHub builds a day | every 15 min |
+| CoinGecko crypto table | each browser | one shared call, cached 2 min |
 | Stock stream | Finnhub, one connection per browser | one shared connection: Alpaca (SIP, IEX if the plan has no SIP) for US stocks, Finnhub for FX |
 
-Limits kept: iTick runs 2 calls a minute here, so with the Worker's 5 every 2 minutes the shared key stays under 5 a
+Limits kept: iTick runs 1 call a minute here, so with the Worker's 5 every 2 minutes the shared key stays under 5 a
 minute. Massive's 5 calls a minute, Alpha Vantage's 25 a day and Eulerpool keep the Worker's intervals, and the
 Python build caches those sources on disk (`.cache/`). If Alpaca refuses the stream because another app is using the
 account's connection (code 406), the server leaves it alone, uses Finnhub for stocks and tries again in 30 minutes.

@@ -322,7 +322,8 @@ RSS = [  # (source label, url): publisher RSS where offered; Google News search 
     ('Financial Times', 'https://www.ft.com/global-economy?format=rss'),
     ('New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml'),
     ('New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/Economy.xml'),
-    ('Wall Street Journal', GN + urllib.parse.quote('when:2d site:wsj.com (markets OR economy OR stocks OR Fed OR business)')),
+    ('Wall Street Journal', 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain'),   # WSJ's own feeds: steadier than Google News
+    ('Wall Street Journal', 'https://feeds.content.dowjones.io/public/rss/socialeconomyfeed'),
     ('MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'),
     ('AP', GN + urllib.parse.quote('when:2d site:apnews.com (business OR economy OR markets OR stocks OR Fed)')),
     ('Reuters', GN + urllib.parse.quote('when:2d site:reuters.com (markets OR economy OR stocks OR Fed OR business)')),
