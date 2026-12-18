@@ -329,6 +329,8 @@ RSS = [  # (source label, url): publisher RSS where offered; Google News search 
     ('Reuters', GN + urllib.parse.quote('when:2d site:reuters.com (markets OR economy OR stocks OR Fed OR business)')),
     ('Yahoo Finance', 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC&region=US&lang=en-US'),
     ('Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'),
+    ('Investing.com', 'https://www.investing.com/rss/news_25.rss'),                   # stock market news
+    ('The Economist', 'https://www.economist.com/finance-and-economics/rss.xml'),
 ]
 SUFFIX = re.compile(r'\s[-–|]\s(Reuters|AP News|The Associated Press|Associated Press|WSJ|The Wall Street Journal)\s*$', re.I)
 
@@ -338,7 +340,9 @@ def rss(name, url):
     for it in root.iter('item'):
         g = lambda tag: (it.findtext(tag) or '').strip()
         try: t = parsedate_to_datetime(g('pubDate')).isoformat()
-        except Exception: t = None
+        except Exception:
+            try: t = pd.Timestamp(g('pubDate'), tz='UTC').isoformat()   # Investing.com: '2026-12-18 18:43:32', UTC without a zone
+            except Exception: t = None
         title = SUFFIX.sub('', _clean(g('title'), 220))
         via = 'Google News' if 'news.google.com' in url else name
         summ = '' if via == 'Google News' else _clean(g('description'))   # Google News descriptions just repeat the title

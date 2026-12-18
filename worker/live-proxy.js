@@ -145,6 +145,8 @@ const RSS = [   // [source, url]: publisher RSS where offered; Google News searc
   ['Reuters', GN + encodeURIComponent('when:2d site:reuters.com (markets OR economy OR stocks OR Fed OR business)')],
   ['Yahoo Finance', 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC&region=US&lang=en-US'],
   ['Federal Reserve', 'https://www.federalreserve.gov/feeds/press_all.xml'],
+  ['Investing.com', 'https://www.investing.com/rss/news_25.rss'],                 // stock market news
+  ['The Economist', 'https://www.economist.com/finance-and-economics/rss.xml'],
 ];
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
 const unent = (s) => String(s || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
@@ -163,7 +165,8 @@ async function rssFeed(name, url) {
   const xml = await get(url, { text: true, timeout: 15000 });
   const via = url.includes('news.google.com') ? 'Google News' : name, out = [];
   for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)) {
-    const it = m[0], d = Date.parse(clean(tag(it, 'pubDate')));
+    const it = m[0], pd = clean(tag(it, 'pubDate'));
+    const d = Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(pd) ? pd.replace(' ', 'T') + 'Z' : pd);   // Investing.com: UTC without a zone
     out.push({ title: clean(tag(it, 'title'), 220).replace(SUFFIX, ''), url: clean(tag(it, 'link'), 1000), source: name,
       time: Number.isFinite(d) ? new Date(d).toISOString() : null, summary: via === 'Google News' ? '' : clean(tag(it, 'description'), 240), feed: via });
     if (out.length >= 12) break;
@@ -172,7 +175,7 @@ async function rssFeed(name, url) {
   return out;
 }
 
-function rssTask(part) {   // the 14 feeds in two halves, so one run stays small
+function rssTask(part) {   // the 16 feeds in two halves, so one run stays small
   const feeds = RSS.filter((_, i) => i % 2 === part);
   return async (env, st) => {
     const res = await Promise.allSettled(feeds.map(([n, u]) => rssFeed(n, u)));
