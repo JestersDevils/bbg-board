@@ -391,8 +391,10 @@
     const b = (API.settings().liveProxy || C.dataWorker || '').trim();
     try { return /^https:\/\//.test(b) ? new URL(b).origin : ''; } catch (e) { return ''; }
   }
+  // The local LAN server (server/local.mjs) runs the Worker's jobs on this network: use it first when the page comes from it.
+  const localBase = () => (API.proxyAvailable && API.proxyCanData ? new URL('proxy', location.href).href : '');
   async function loadWorkerData() {
-    const b = workerBase();
+    const b = localBase() || workerBase();
     if (!b) return null;
     try {
       const r = await fetch(b + '/data', { cache: 'no-store' });
@@ -459,7 +461,7 @@
     const s = API.settings();
     if (s.refreshMode === 'off') return 0;
     if (s.refreshMode === 'fixed') return Math.max(15, +s.refreshSec || 300);
-    return futuresWeek() ? 300 : 1800;
+    return API.proxyCanData ? (futuresWeek() ? 60 : 300) : futuresWeek() ? 300 : 1800;   // local server: everything is on this network
   }
   const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
   function scheduleText() {
@@ -754,7 +756,7 @@
     if (s.liveOff) { MM_LIVE.stop(); return; }
     // quotes: the URL in Settings, else the bundled local server, else the built-in Cloudflare Worker
     const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : workerBase();
-    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: workerBase(), onTick, onStatus: liveStatus });
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: API.proxyCanStream ? new URL('proxy', location.href).href : workerBase(), streamVia: API.proxyCanStream ? ' via local server' : ' via Worker', pollSec: API.proxyCanData ? 10 : 15, onTick, onStatus: liveStatus });
   }
 
   // ---------- FEEDS indicator: health of every data source ----------
@@ -771,7 +773,7 @@
     lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || workerBase() ? 'not started' : 'no Finnhub key and no Worker');
     lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'no relay: local server or Cloudflare Worker');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
-    const w = state.worker, wg = 'Cloudflare Worker (data refresh)';
+    const w = state.worker, wg = localBase() ? 'Local server (data refresh)' : 'Cloudflare Worker (data refresh)';
     if (w) {
       rows.push({ group: wg, name: 'Worker /data endpoint', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
       (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));

@@ -95,7 +95,7 @@ def nyse_days(now, start, end):
     for d, row in sched.iterrows():
         c = row.market_close.tz_convert('America/New_York')
         if c.hour < 16:
-            out.append({'time': c.isoformat(), 'country': 'USD', 'title': f'NYSE early close ({c.strftime("%-I:%M %p")})',
+            out.append({'time': c.isoformat(), 'country': 'USD', 'title': f'NYSE early close ({c.strftime("%I:%M %p").lstrip("0")})',
                         'impact': 'Holiday', 'kind': 'holiday', 'source': 'NYSE calendar'})
     return out
 

@@ -7,7 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>US Markets Monitor</title>
-<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmYTAyOCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxwb2x5bGluZSBwb2ludHM9IjgwLDM2MCAxNzAsMjgwIDI0MCwzMjAgMzMwLDE5MCA0MzAsMTQwIiBmaWxsPSJub25lIiBzdHJva2U9IiMzZmUzNmIiIHN0cm9rZS13aWR0aD0iMjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjx0ZXh0IHg9IjgwIiB5PSI0NTAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtd2VpZ2h0PSI3MDAiIGZvbnQtc2l6ZT0iNjQiIGZpbGw9IiNmZmEwMjgiPk1LVFM8L3RleHQ+PC9zdmc+Cg==" type="image/svg+xml">
+
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmYTAyOCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxwb2x5bGluZSBwb2ludHM9IjgwLDM2MCAxNzAsMjgwIDI0MCwzMjAgMzMwLDE5MCA0MzAsMTQwIiBmaWxsPSJub25lIiBzdHJva2U9IiMzZmUzNmIiIHN0cm9rZS13aWR0aD0iMjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjx0ZXh0IHg9IjgwIiB5PSI0NTAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtd2VpZ2h0PSI3MDAiIGZvbnQtc2l6ZT0iNjQiIGZpbGw9IiNmZmEwMjgiPk1LVFM8L3RleHQ+PC9zdmc+DQo=" type="image/svg+xml">
+
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #000; }
@@ -491,16 +493,17 @@ window.MM_API = (() => {
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-  let proxyAvailable = null, proxyCanPull = false, proxyCanLive = false;
+  let proxyAvailable = null, proxyCanPull = false, proxyCanLive = false, proxyCanData = false, proxyCanStream = false;
   async function detectProxy() {
     if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; proxyCanData = !!j.data; proxyCanStream = !!j.stream; return proxyAvailable; }
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
-  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
+  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; },
+    get proxyCanData() { return proxyCanData; }, get proxyCanStream() { return proxyCanStream; } };   // data/stream: the LAN server (server/local.mjs)
 })();
 </script>
 <script>
@@ -621,7 +624,7 @@ window.MM_LIVE = (() => {
 
   function stop() { st.sockets.forEach((h) => h.close()); st.timers.forEach(clearInterval); st.sockets = []; st.timers = []; st.sources = {}; st.onStatus && st.onStatus(st.sources); }
 
-  // opts: { model, settings, proxyBase, streamBase, onTick, onStatus }
+  // opts: { model, settings, proxyBase, streamBase, streamVia, pollSec, onTick, onStatus }
   function start(o) {
     stop();
     st.onTick = o.onTick; st.onStatus = o.onStatus;
@@ -629,7 +632,7 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub('wss://ws.finnhub.io?token=' + encodeURIComponent(s.finnhubKey), stocks, '');
-    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws') + '/stream', stocks, ' via Worker');
+    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws').replace(/\/+$/, '') + '/stream', stocks, o.streamVia || ' via Worker');
     if (o.proxyBase) {
       // whenever the stock stream is not up (no key, or refused), the relay polls the stocks/ETFs too
       const pick = () => {
@@ -637,7 +640,7 @@ window.MM_LIVE = (() => {
         const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(streaming ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
         return [...new Set(ys)].slice(0, 120);
       };
-      if (pick().length) yahooPoll(o.proxyBase, pick, Math.max(5, +s.livePollSec || 15));
+      if (pick().length) yahooPoll(o.proxyBase, pick, Math.max(5, +s.livePollSec || o.pollSec || 15));
     }
   }
   return { start, stop, get sources() { return st.sources; } };
@@ -1320,8 +1323,10 @@ window.MM_LIVE = (() => {
     const b = (API.settings().liveProxy || C.dataWorker || '').trim();
     try { return /^https:\/\//.test(b) ? new URL(b).origin : ''; } catch (e) { return ''; }
   }
+  // The local LAN server (server/local.mjs) runs the Worker's jobs on this network: use it first when the page comes from it.
+  const localBase = () => (API.proxyAvailable && API.proxyCanData ? new URL('proxy', location.href).href : '');
   async function loadWorkerData() {
-    const b = workerBase();
+    const b = localBase() || workerBase();
     if (!b) return null;
     try {
       const r = await fetch(b + '/data', { cache: 'no-store' });
@@ -1388,7 +1393,7 @@ window.MM_LIVE = (() => {
     const s = API.settings();
     if (s.refreshMode === 'off') return 0;
     if (s.refreshMode === 'fixed') return Math.max(15, +s.refreshSec || 300);
-    return futuresWeek() ? 300 : 1800;
+    return API.proxyCanData ? (futuresWeek() ? 60 : 300) : futuresWeek() ? 300 : 1800;   // local server: everything is on this network
   }
   const fmtEvery = (sec) => (sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
   function scheduleText() {
@@ -1683,7 +1688,7 @@ window.MM_LIVE = (() => {
     if (s.liveOff) { MM_LIVE.stop(); return; }
     // quotes: the URL in Settings, else the bundled local server, else the built-in Cloudflare Worker
     const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : workerBase();
-    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: workerBase(), onTick, onStatus: liveStatus });
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: API.proxyCanStream ? new URL('proxy', location.href).href : workerBase(), streamVia: API.proxyCanStream ? ' via local server' : ' via Worker', pollSec: API.proxyCanData ? 10 : 15, onTick, onStatus: liveStatus });
   }
 
   // ---------- FEEDS indicator: health of every data source ----------
@@ -1700,7 +1705,7 @@ window.MM_LIVE = (() => {
     lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || workerBase() ? 'not started' : 'no Finnhub key and no Worker');
     lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'no relay: local server or Cloudflare Worker');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
-    const w = state.worker, wg = 'Cloudflare Worker (data refresh)';
+    const w = state.worker, wg = localBase() ? 'Local server (data refresh)' : 'Cloudflare Worker (data refresh)';
     if (w) {
       rows.push({ group: wg, name: 'Worker /data endpoint', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
       (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));

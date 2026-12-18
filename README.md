@@ -36,6 +36,8 @@ The free key allows 25 calls a day, so earnings and indicators are cached and re
 
 **On your PC:** double-click `start-windows.bat` (Windows) or run `./start-mac-linux.sh` (Mac/Linux). Both need Node.js or Python 3. Without a local data file, the app loads the snapshot from the online site. For fresher data, generate the file yourself with `pip install -r tools/requirements.txt` and then `python tools/fetch_data.py data/market.json`.
 
+**Local LAN server (Windows, fastest):** `start-lan-server.bat` runs `server/local.mjs` (Node.js 22+), which does everything the Cloudflare Worker does, on your PC and for every device on your home network: live quotes refreshed every 10 s, news every 2 to 3 min, calendar and FedWatch every 15 min, the snapshot rebuilt with `tools/fetch_data.py` every 15 min (4 AM to 8 PM ET on weekdays, hourly otherwise), and one shared stock stream (Alpaca for US stocks when its keys are saved, Finnhub for FX and as the fallback). Save your keys once with `set-keys.bat`: they are encrypted to your Windows account in `%USERPROFILE%\.bbg-board\keys.xml`, outside the repository, and only the server process sees them. Close the server window to stop it. It answers only LAN addresses; a Windows Firewall rule for TCP 8080 on the Private profile, local subnet only, lets other devices in. Free-tier limits are kept (iTick 2 calls a minute here, Massive, Alpha Vantage and Eulerpool on the Worker's intervals, the Python build's own caches). GitHub Pages and the Worker keep working unchanged. Details: `docs/local-server.md`.
+
 **Phones and tablets on your Wi-Fi:** start the server with `--lan`, for example `start-windows.bat --lan`.
 
 **Single file:** `dist/markets-monitor.html` also reads the online snapshot.
@@ -68,6 +70,7 @@ icons/                app icons
 server/server.js      local server + live quote relay (Node, no dependencies)
 server/server.py      same in Python
 start-windows.bat     launcher (Windows)      start-mac-linux.sh  launcher (Mac/Linux)
+start-lan-server.bat  LAN server with keys    set-keys.bat        save keys (encrypted, once)
 tools/build.js        rebuilds dist/markets-monitor.html (node tools/build.js)
 dist/markets-monitor.html   everything in one file
 ```

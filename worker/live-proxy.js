@@ -642,16 +642,20 @@ const TASKS = [  // minutes between runs, minutes before a retry after a failure
   { id: 'eulerpool', every: 720, retry: 180, need: 'EULERPOOL_API_KEY', run: eulerpool, feed: ['eulerpool', 'Eulerpool credit (sovereign spreads, credit spreads, default probabilities)'] },
 ];
 
+// Optional EVERY_<ID> variables (minutes, e.g. EVERY_FH=2) shorten a job's interval; the local server (server/local.mjs) uses them.
+const every = (t, env) => Math.max(1, Number(env['EVERY_' + t.id.toUpperCase()]) || t.every);
+
 async function runTasks(env, st, n) {
   st.data = st.data || {}; st.status = st.status || {}; st.due = st.due || {}; st.hist = st.hist || {};
   const now = Date.now();
   for (const t of TASKS) if (t.need && !env[t.need]) st.status[t.id] = { ok: null, detail: `Worker secret ${t.need} not set`, at: now };
+  for (const t of TASKS) if (st.due[t.id] && st.status[t.id] && st.status[t.id].ok) st.due[t.id] = Math.min(st.due[t.id], st.status[t.id].at + every(t, env) * 60000);
   const due = TASKS.filter((t) => (!t.need || env[t.need]) && (st.due[t.id] || 0) <= now).sort((a, b) => (st.due[a.id] || 0) - (st.due[b.id] || 0));
   for (const t of due.slice(0, n)) {
     try {
       const detail = await t.run(env, st);
       st.status[t.id] = { ok: true, detail: mask(detail, env).slice(0, 240), at: Date.now() };
-      st.due[t.id] = now + t.every * 60000;
+      st.due[t.id] = now + every(t, env) * 60000;
     } catch (e) {
       st.status[t.id] = { ok: false, detail: mask((e && e.message) || e, env).slice(0, 240), at: Date.now() };
       st.due[t.id] = now + t.retry * 60000;
