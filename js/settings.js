@@ -9,14 +9,15 @@ window.MM_API = (() => {
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-  let proxyAvailable = null, proxyCanPull = false, proxyCanLive = false;
+  let proxyAvailable = null, proxyCanPull = false, proxyCanLive = false, proxyCanData = false, proxyCanStream = false;
   async function detectProxy() {
     if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) { proxyAvailable = false; return false; }
     try {
       const r = await fetch('proxy/health', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; return proxyAvailable; }
+      if (r.ok) { const j = await r.json(); proxyAvailable = !!j.ok; proxyCanPull = !!j.pull; proxyCanLive = !!j.live; proxyCanData = !!j.data; proxyCanStream = !!j.stream; return proxyAvailable; }
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
-  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; } };
+  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; },
+    get proxyCanData() { return proxyCanData; }, get proxyCanStream() { return proxyCanStream; } };   // data/stream: the LAN server (server/local.mjs)
 })();

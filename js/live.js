@@ -93,7 +93,7 @@ window.MM_LIVE = (() => {
 
   function stop() { st.sockets.forEach((h) => h.close()); st.timers.forEach(clearInterval); st.sockets = []; st.timers = []; st.sources = {}; st.onStatus && st.onStatus(st.sources); }
 
-  // opts: { model, settings, proxyBase, streamBase, onTick, onStatus }
+  // opts: { model, settings, proxyBase, streamBase, streamVia, pollSec, onTick, onStatus }
   function start(o) {
     stop();
     st.onTick = o.onTick; st.onStatus = o.onStatus;
@@ -101,7 +101,7 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub('wss://ws.finnhub.io?token=' + encodeURIComponent(s.finnhubKey), stocks, '');
-    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws') + '/stream', stocks, ' via Worker');
+    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws').replace(/\/+$/, '') + '/stream', stocks, o.streamVia || ' via Worker');
     if (o.proxyBase) {
       // whenever the stock stream is not up (no key, or refused), the relay polls the stocks/ETFs too
       const pick = () => {
@@ -109,7 +109,7 @@ window.MM_LIVE = (() => {
         const ys = ['futures', 'indices', 'vol', 'fx', 'commodities', 'yields'].concat(streaming ? [] : ['megacaps', 'sectors']).flatMap((k) => g[k] || []);
         return [...new Set(ys)].slice(0, 120);
       };
-      if (pick().length) yahooPoll(o.proxyBase, pick, Math.max(5, +s.livePollSec || 15));
+      if (pick().length) yahooPoll(o.proxyBase, pick, Math.max(5, +s.livePollSec || o.pollSec || 15));
     }
   }
   return { start, stop, get sources() { return st.sources; } };
