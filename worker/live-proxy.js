@@ -64,29 +64,32 @@ async function get(url, { text = false, headers = {}, timeout = 20000 } = {}) {
 // ================================================================================================
 // iTick (live quotes for a few symbols, refreshed by the scheduled run)
 // ================================================================================================
+const ITICK_FRESH_MS = 15 * 60000;                        // an older iTick quote gives way to Yahoo
 const itickList = (env) => (env.ITICK_SYMBOLS ? env.ITICK_SYMBOLS.split(',').map((s) => s.trim()) : ITICK_DEFAULT).filter((s) => ITICK[s]);
 
 async function itickRound(env, st) {
   st = st || { at: 0, quotes: {}, fetched: {}, errors: [] };
   const calls = Math.max(1, Number(env.ITICK_CALLS) || 5), gap = Number(env.ITICK_GAP_MS) || 2500;
   const host = (env.ITICK_HOST || 'https://api-free.itick.org').replace(/\/+$/, '');
-  const due = itickList(env).sort((a, b) => (st.fetched[a] || 0) - (st.fetched[b] || 0)).slice(0, calls);   // oldest first
+  st.tried = st.tried || {};                               // last attempt (sets the order); st.fetched = last reply with a price
+  const due = itickList(env).sort((a, b) => (st.tried[a] || 0) - (st.tried[b] || 0)).slice(0, calls);   // oldest first
   st.errors = []; st.at = Date.now();
   for (const [i, sym] of due.entries()) {
     if (i) await sleep(gap);
     const [type, region, code] = ITICK[sym];
+    st.tried[sym] = Date.now();
     try {
       const res = await fetch(`${host}/${type}/quote?region=${region}&code=${code}`, { headers: { accept: 'application/json', token: env.ITICK_API_KEY } });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || (j.code !== 0 && j.code !== undefined)) throw new Error(`HTTP ${res.status} ${(j.msg || j.message || '').toString().slice(0, 80)}`);
       const d = j.data || {};
-      st.fetched[sym] = Date.now();
       if (!num(d.ld) || !num(d.t)) {                       // answered, but no price: say so instead of skipping silently
-        st.errors.push(`${code}: no price in reply (` + (Object.keys(d).length ? 'fields ' + Object.keys(d).slice(0, 12).join(',') : 'data ' + JSON.stringify(j.data).slice(0, 60)) + ')');
+        st.errors.push(`${code}: no price in reply (` + (Object.keys(d).length ? 'fields ' + Object.keys(d).slice(0, 12).join(',') : 'data ' + String(JSON.stringify(j.data)).slice(0, 60)) + ')');
         continue;
       }
       const t = num(d.t) > 1e11 ? num(d.t) : num(d.t) * 1000;
       st.quotes[sym] = { last: num(d.ld), time: new Date(t).toISOString(), open: num(d.o), high: num(d.h), low: num(d.l), prev_close: num(d.p), src: 'iTick' };
+      st.fetched[sym] = Date.now();
     } catch (e) {
       st.errors.push(`${code}: ${mask(e.message, env)}`);
       if (/429/.test(e.message)) break;                    // rate limited: stop this round
@@ -743,12 +746,17 @@ export default {
       try { it = await itickState(env); sources.push('iTick'); if (it.errors && it.errors.length) errors.itick = it.errors.join('; '); }
       catch (e) { errors.itick = e.message; }
     }
-    const fresh = (s) => it && it.quotes[s] && Date.now() - (it.fetched[s] || 0) < 15 * 60000;   // stale iTick -> Yahoo
+    const recent = (t) => Date.now() - (t || 0) < ITICK_FRESH_MS;
+    const held = (s) => (it && it.quotes[s] && recent(it.fetched[s]) ? it.quotes[s] : null);     // iTick still answers with this price
+    const fresh = (s) => { const q = held(s); return !!q && recent(Date.parse(q.time)); };       // and it traded recently; otherwise -> Yahoo
     const rest = syms.filter((s) => !fresh(s));
     syms.forEach((s) => { if (fresh(s)) quotes[s] = it.quotes[s]; });
     const yq = rest.slice(0, 40);                         // free plan: at most 50 outbound requests per call
     if (yq.length) sources.push('Yahoo');
-    await Promise.all(yq.map((s) => yahoo(s).then((q) => { quotes[s] = q; }, (e) => { errors[s] = e.message; })));
+    await Promise.all(yq.map((s) => yahoo(s).then((q) => {
+      const h = held(s);                                  // quiet market: keep whichever price is newer
+      quotes[s] = h && Date.parse(h.time) > (Date.parse(q.time) || 0) ? h : q;
+    }, (e) => { errors[s] = e.message; if (held(s)) quotes[s] = held(s); })));
     return new Response(JSON.stringify({ quotes, errors, source: sources.join(' + ') || 'none', itick_round_age_s: it && it.at ? Math.round((Date.now() - it.at) / 1000) : null, itick_mode: env.ITICK_KV ? 'scheduled + KV' : 'in-request (add KV + cron for reliability)' }), { headers: cors });
   },
 };
