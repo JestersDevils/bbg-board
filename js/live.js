@@ -2,8 +2,8 @@
 //   Coinbase Exchange WebSocket (crypto, no key, tick-by-tick)
 //   Finnhub WebSocket (US stocks/ETFs and FX trades; free API key in Settings)
 //   Yahoo Finance quotes polled through a small proxy: index futures, cash indices, VIX, DXY/FX,
-//   commodity futures, Treasury yields (and US stocks/ETFs when no streaming stock feed is set). The bundled local server provides it (/proxy/live); on the
-//   hosted site the built-in Cloudflare Worker (MM_CONFIG.dataWorker, worker/live-proxy.js) does it, and relays the Finnhub stream with its own secret key.
+//   commodity futures, Treasury yields (and US stocks/ETFs when no streaming stock feed is set). Only the bundled local servers provide it (/proxy/live); the LAN server
+//   also shares one stock stream (/proxy/stream) using its own saved keys.
 // Each source calls onTick(symbol, {last, time, high, low, volume, open}) with the snapshot's symbol names.
 window.MM_LIVE = (() => {
   const st = { sources: {}, sockets: [], timers: [], onTick: null, onStatus: null, symbols: null };
@@ -48,7 +48,7 @@ window.MM_LIVE = (() => {
 
   // ---- Finnhub (stocks/ETFs + FX) ----
   const FH_FX = { 'EURUSD=X': 'OANDA:EUR_USD', 'GBPUSD=X': 'OANDA:GBP_USD', 'JPY=X': 'OANDA:USD_JPY', 'CAD=X': 'OANDA:USD_CAD', 'CHF=X': 'OANDA:USD_CHF', 'MXN=X': 'OANDA:USD_MXN', 'CNY=X': 'OANDA:USD_CNH' };
-  // url: Finnhub directly (own key in Settings) or the Cloudflare Worker's /stream, which adds its FINNHUB_API_KEY secret
+  // url: Finnhub directly (own key in Settings) or the local server's /stream, which uses the keys saved there
   function finnhub(url, stocks, via) {
     const map = {}; stocks.slice(0, 40).forEach((s) => { map[s] = s; }); Object.entries(FH_FX).forEach(([y, f]) => { map[f] = y; });
     ws('stocks', url, (s) => {
@@ -72,7 +72,7 @@ window.MM_LIVE = (() => {
       if (busy || document.hidden) return; busy = true;
       try {
         const list = symbols(), chunks = [];
-        for (let i = 0; i < list.length; i += 40) chunks.push(list.slice(i, i + 40));   // Cloudflare free: <50 lookups/request
+        for (let i = 0; i < list.length; i += 40) chunks.push(list.slice(i, i + 40));   // short URLs, and under each server's per-request limit
         const res = await Promise.all(chunks.map(async (c) => {
           const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'symbols=' + encodeURIComponent(c.join(',')), { cache: 'no-store' });
           if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -80,10 +80,9 @@ window.MM_LIVE = (() => {
         }));
         const q = Object.assign({}, ...res.map((j) => j.quotes || {}));
         const srcs = [...new Set(res.flatMap((j) => (j.source || 'Yahoo').split(' + ')))].join(' + ');
-        const iterr = res.map((j) => j.errors && j.errors.itick).find(Boolean);
         let n = 0;
         Object.entries(q).forEach(([sym, d]) => { if (d && d.last != null) { n++; tick(sym, Object.assign({ src: 'Yahoo' }, d)); } });
-        setStatus('markets', n ? (iterr ? 'connecting' : 'live') : 'error', n ? `${srcs} via relay · every ${sec}s` + (iterr ? ` · iTick: ${iterr.slice(0, 80)}` : '') : 'relay returned no quotes');
+        setStatus('markets', n ? 'live' : 'error', n ? `${srcs} via relay · every ${sec}s` : 'relay returned no quotes');
       } catch (e) { setStatus('markets', 'error', 'live proxy: ' + e.message); }
       busy = false;
     };
@@ -93,7 +92,7 @@ window.MM_LIVE = (() => {
 
   function stop() { st.sockets.forEach((h) => h.close()); st.timers.forEach(clearInterval); st.sockets = []; st.timers = []; st.sources = {}; st.onStatus && st.onStatus(st.sources); }
 
-  // opts: { model, settings, proxyBase, streamBase, streamVia, pollSec, onTick, onStatus }
+  // opts: { model, settings, proxyBase, streamBase, pollSec, onTick, onStatus }
   function start(o) {
     stop();
     st.onTick = o.onTick; st.onStatus = o.onStatus;
@@ -101,7 +100,7 @@ window.MM_LIVE = (() => {
     if (s.liveCrypto !== false) coinbase();
     const stocks = [...new Set([...(g.megacaps || []), ...(g.sectors || []), ...(g.indices || []), ...(g.fx || []), ...(g.commodities || [])])].filter((x) => /^[A-Z][A-Z.]{0,5}$/.test(x) && q[x]);
     if (s.finnhubKey) finnhub('wss://ws.finnhub.io?token=' + encodeURIComponent(s.finnhubKey), stocks, '');
-    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws').replace(/\/+$/, '') + '/stream', stocks, o.streamVia || ' via Worker');
+    else if (o.streamBase) finnhub(o.streamBase.replace(/^http/, 'ws').replace(/\/+$/, '') + '/stream', stocks, ' via local server');
     if (o.proxyBase) {
       // whenever the stock stream is not up (no key, or refused), the relay polls the stocks/ETFs too
       const pick = () => {

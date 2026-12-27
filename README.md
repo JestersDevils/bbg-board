@@ -10,7 +10,7 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 |---|---|---|
 | **Free snapshot (default)**: Yahoo Finance via [yfinance](https://github.com/ranaroussi/yfinance), the [U.S. Treasury daily par yield curve](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve), and the NYSE calendar via [pandas_market_calendars](https://github.com/rsheftel/pandas_market_calendars) | Cash indices (SPX, NDX, INDU, RTY, VIX), **index futures** (ES, NQ, YM, RTY, TY, US), **ICE Dollar Index (DXY)** and FX pairs, **commodity futures** (CL, CO, NG, RB, HO, GC, SI, HG, PL, corn, wheat, soybeans), **live Treasury yields** (3M, 2Y, 5Y, 10Y, 30Y), the **official 1M–30Y curve**, sectors and mega-caps | No |
 
-**How the free snapshot works:** browsers can't call Yahoo directly because it blocks cross-site requests. Instead, the GitHub Action in `.github/workflows/pages.yml` runs `tools/fetch_data.py` a few times a day (late evening, early morning, pre-market, after the open and after the close, New York time). It publishes `data/market.json` together with the site, and the app reads that file. Between builds, prices stream live in the browser and the Cloudflare Worker (`worker/live-proxy.js`, `GET /data`) refreshes news, calendar actuals, Fed probabilities, the Treasury curve, Massive economy and funding data, indicators and Eulerpool credit. Yahoo data is unofficial and for personal use. GitHub pauses scheduled workflows in repos with no activity for 60 days, so push any commit to restart them.
+**How the free snapshot works:** browsers can't call Yahoo directly because it blocks cross-site requests. Instead, the GitHub Action in `.github/workflows/pages.yml` runs `tools/fetch_data.py` a few times a day (late evening, early morning, pre-market, after the open and after the close, New York time). It publishes `data/market.json` together with the site, and the app reads that file. Between builds, the website streams crypto (and US stocks, if you enter a Finnhub key); the local LAN server also streams everything else and refreshes news, calendar actuals, Fed probabilities, the Treasury curve, economy, funding and credit data every few minutes. Yahoo data is unofficial and for personal use. GitHub pauses scheduled workflows in repos with no activity for 60 days, so push any commit to restart them.
 
 **Indicated open:** last cash close × (futures now ÷ futures at that 4pm close). It pairs ES with the S&P 500, NQ with the Nasdaq 100, YM with the Dow and RTY with the Russell 2000. Once the market opens, the table shows the actual open vs the prior close.
 
@@ -36,7 +36,7 @@ The free key allows 25 calls a day, so earnings and indicators are cached and re
 
 **On your PC:** double-click `start-windows.bat` (Windows) or run `./start-mac-linux.sh` (Mac/Linux). Both need Node.js or Python 3. Without a local data file, the app loads the snapshot from the online site. For fresher data, generate the file yourself with `pip install -r tools/requirements.txt` and then `python tools/fetch_data.py data/market.json`.
 
-**Local LAN server (Windows, fastest):** `start-lan-server.bat` runs `server/local.mjs` (Node.js 22+), which does everything the Cloudflare Worker does, on your PC and for every device on your home network: live quotes refreshed every 10 s, Finnhub news every 2 min, RSS every 5 min, FedWatch every 10 min, the calendar every 15 min, the snapshot rebuilt with `tools/fetch_data.py` every 15 min, and one shared stock stream (Alpaca for US stocks when its keys are saved, Finnhub for FX and as the fallback). Save your keys once with `set-keys.bat`: they are encrypted to your Windows account in `%USERPROFILE%\.bbg-board\keys.xml`, outside the repository, and only the server process sees them. Close the server window to stop it. It answers only LAN addresses; a Windows Firewall rule for TCP 8080 on the Private profile, local subnet only, lets other devices in. Free-tier limits are kept (iTick 2 calls a minute here, Massive, Alpha Vantage and Eulerpool on the Worker's intervals, the Python build's own caches). GitHub Pages and the Worker keep working unchanged. Details: `docs/local-server.md`.
+**Local LAN server (Windows, fastest):** `start-lan-server.bat` runs `server/local.mjs` (Node.js 22+) on your PC, for every device on your home network: live quotes refreshed every 10 s, Finnhub news every 2 min, RSS every 5 min, FedWatch every 10 min, the calendar every 15 min, the snapshot rebuilt with `tools/fetch_data.py` every 15 min, and one shared stock stream (Alpaca for US stocks when its keys are saved, Finnhub for FX and as the fallback). Save your keys once with `set-keys.bat`: they are encrypted to your Windows account in `%USERPROFILE%\.bbg-board\keys.xml`, outside the repository, and only the server process sees them. Close the server window to stop it. It answers only LAN addresses; a Windows Firewall rule for TCP 8080 on the Private profile, local subnet only, lets other devices in. Free-tier limits are kept (Massive every 6 h, Eulerpool every 12 h, Alpha Vantage daily, plus the Python build's own caches). GitHub Pages works independently. Details: `docs/local-server.md`.
 
 **Phones and tablets on your Wi-Fi:** start the server with `--lan`, for example `start-windows.bat --lan`.
 
@@ -46,13 +46,13 @@ The free key allows 25 calls a day, so earnings and indicators are cached and re
 | Setting | Notes |
 |---|---|
 | Auto-refresh | Market schedule (default), fixed interval, or off |
-| Live streaming | On/off, quote relay URL, poll interval |
+| Live streaming | On/off, poll interval |
 
 The **KEYS & LOGINS** tab holds everything secret:
 
 | Key | Where it is kept |
 |---|---|
-| Data provider keys (Finnhub, iTick, Massive, Alpha Vantage, Eulerpool, Alpaca, BLS email) | Encrypted on the PC that runs the LAN server. Editable only there, at http://localhost:8080/; never sent back to the page |
+| Data provider keys (Finnhub, Massive, Alpha Vantage, Eulerpool, Alpaca, BLS email) | Encrypted on the PC that runs the LAN server. Editable only there, at http://localhost:8080/; never sent back to the page |
 | GitHub token (optional: lets ⟳ REFRESH start a data build) and this browser's own Finnhub key (optional) | That browser's localStorage |
 
 ## Files
@@ -71,7 +71,8 @@ manifest.webmanifest  PWA manifest      sw.js  offline app shell
 .github/workflows/pages.yml     builds data + deploys Pages (every 10 min)
 .github/workflows/diagnose.yml  manual live-site check
 icons/                app icons
-server/server.js      local server + live quote relay (Node, no dependencies)
+server/local.mjs      LAN server (Node 22+)     server/feeds.mjs  its quotes and data jobs
+server/server.js      simple local server + live quote relay (Node, no dependencies)
 server/server.py      same in Python
 start-windows.bat     launcher (Windows)      start-mac-linux.sh  launcher (Mac/Linux)
 start-lan-server.bat  LAN server with keys    set-keys.bat        save keys (encrypted, once)
@@ -132,18 +133,14 @@ are recalculated from each new futures price. The header shows each live source:
 | Data | Live source | Needs |
 |---|---|---|
 | Crypto | Coinbase Exchange WebSocket, tick-by-tick (+ CoinGecko for rankings/market caps) | nothing |
-| US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket, or the quote relay below (polled) when no stock feed is set | Finnhub: free key in Settings |
-| Index futures, cash indices, VIX, DXY, commodities, Treasury yields | iTick (front futures, every 2 minutes on the free plan) + Yahoo Finance chart API via a relay, polled every 15 s | runs automatically on the local server (Yahoo only); for the website deploy `worker/live-proxy.js` to a free Cloudflare Worker: **[step-by-step setup](docs/cloudflare-worker-setup.md)** |
-| News, calendar actuals, Fed probabilities, Treasury curve, indicators, funding/economy, credit | the Cloudflare Worker's `/data` (refreshed every 10 min to 12 h), with the GitHub snapshot as the fallback | the Worker, its secrets and cron: **[setup](docs/cloudflare-worker-setup.md#7-data-refresh-on-cloudflare)** |
+| US stocks & ETFs (mega-caps, sectors), FX | Finnhub WebSocket (Alpaca on the LAN server), or the quote relay below when no stock feed is set | Website: a free Finnhub key in Settings. LAN server: its saved keys |
+| Index futures, cash indices, VIX, DXY, commodities, Treasury yields | Yahoo Finance chart API through the local server, polled every 10–15 s | a local server; the website shows the last snapshot build |
+| News, calendar actuals, Fed probabilities, Treasury curve, indicators, funding/economy, credit | the LAN server's data jobs (every 2 min to 24 h) | the LAN server; the website shows the last snapshot build |
 
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
-can't read Yahoo directly (no CORS), which is why futures/indices need the relay.
+can't read Yahoo directly (no CORS), which is why futures and indices are live only on a local server.
 
-### Optional secrets: ITICK_API_KEY, MASSIVE_API_KEY, EULERPOOL_API_KEY
-- **ITICK_API_KEY** (itick.org, free plan on `api-free.itick.org`): used by the Cloudflare Worker; the build only
-  calls iTick if the `ITICK_BUILD_SYMBOLS` repository variable lists symbols (e.g. `ES=F,NQ=F,CL=F`). For live quotes on the website, put the
-  same key in the Cloudflare Worker: see [docs/cloudflare-worker-setup.md](docs/cloudflare-worker-setup.md).
-
+### Optional secrets: MASSIVE_API_KEY, EULERPOOL_API_KEY
 - **MASSIVE_API_KEY** (massive.com, formerly Polygon.io; the free Basic plan is enough): official CME **settlement prices**
   for ES, NQ, YM and RTY, used as the previous close for the day's change (the FEEDS dialog shows the contract and session).
   It also supplies the economic data listed above. The plan allows 5 calls a minute, so the build spaces its calls 12.5 s apart.

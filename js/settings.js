@@ -6,6 +6,7 @@ window.MM_API = (() => {
     if (!s.refreshV2) { if (+s.refreshSec === 60) s.refreshSec = MM_CONFIG.defaults.refreshSec; s.refreshV2 = true; } // old 60 s default → 5 min
     if (!s.refreshV3) { s.refreshMode = +s.refreshSec === 0 ? 'off' : +s.refreshSec === 300 || !s.refreshSec ? 'market' : 'fixed'; s.refreshV3 = true; }
     if (s.keyId || s.secret || s.provider === 'alpaca') { delete s.keyId; delete s.secret; delete s.env; s.provider = 'snapshot'; localStorage.setItem(KEY, JSON.stringify(s)); } // Alpaca removed
+    if ('liveProxy' in s) { delete s.liveProxy; localStorage.setItem(KEY, JSON.stringify(s)); } // quote relay URL removed: the local server is the only relay
     return s;
   };
   const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));

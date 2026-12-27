@@ -5,8 +5,4 @@ window.MM_CONFIG = {
   defaults: { provider: 'snapshot', refreshSec: 300, refreshMode: 'market' },
   github: { repo: 'JestersDevils/bbg-board', workflow: 'pages.yml', ref: 'main' },
   cryptoApi: 'https://api.coingecko.com/api/v3',
-  // Built-in Cloudflare Worker (worker/live-proxy.js). It serves live quotes (GET /live), relays the Finnhub stock stream
-  // with its FINNHUB_API_KEY secret (wss /stream), and refreshes news, calendar actuals, FedWatch, the Treasury curve,
-  // Massive and Eulerpool data (GET /data). No setup in the browser; the "Live quote proxy URL" in Settings overrides it.
-  dataWorker: 'https://bbg-live.123glenlivett.workers.dev',
 };
