@@ -197,21 +197,37 @@
 <dialog id="settings">
   <form method="dialog" id="settings-form">
     <h2 class="bb-h"><span>SETTINGS</span></h2>
+    <div class="bb-tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" id="tab-general" aria-controls="pane-general" aria-selected="true">SETTINGS</button>
+      <button type="button" role="tab" id="tab-keys" aria-controls="pane-keys" aria-selected="false" tabindex="-1">KEYS &amp; LOGINS</button>
+    </div>
     <div class="bb-form" id="form-body">
+      <div class="bb-pane" role="tabpanel" id="pane-general" aria-labelledby="tab-general">
       <label>Auto-refresh<select name="refreshMode"><option value="market">Market schedule: every 5 min Sun 5pm–Fri 5pm ET, every 30 min otherwise (default)</option><option value="fixed">Fixed interval (below)</option><option value="off">Off</option></select></label>
       <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
       <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
       <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="1800">30m</button></div>
       <fieldset class="bb-new"><legend>Live streaming (prices update as they arrive)</legend>
       <label class="bb-check"><input type="checkbox" name="liveOn"> Stream live prices</label>
-      <label>Finnhub API key — optional: the built-in Worker streams Finnhub with its own secret key<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
       <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="optional: built-in Worker (bbg-live) is used by default"></label>
       <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
-      <p class="bb-note">Everything works with no setup: crypto streams from Coinbase, and the built-in Cloudflare Worker (bbg-live) relays the Finnhub stock stream using its own secret key and polls Yahoo for futures, indices, VIX, FX, commodities and yields. The key never reaches this browser. Fill these in only to override the Worker; anything you type stays in this browser.</p>
+      <p class="bb-note">Leave the proxy fields empty to use the local server when the app runs from it, or the built-in relay otherwise. Fill them in only to override that.</p>
       </fieldset>
+      </div>
+      <div class="bb-pane" role="tabpanel" id="pane-keys" aria-labelledby="tab-keys" hidden>
+      <fieldset class="bb-new"><legend>Data provider keys (local server)</legend>
+      <p class="bb-note" id="sk-note"></p>
+      <div class="bb-keys" id="sk-rows"></div>
+      </fieldset>
+      <fieldset class="bb-new"><legend>This browser only</legend>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
-      <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
-      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="save" class="primary">SAVE</button></div>
+      <p class="bb-note">Lets ⟳ REFRESH start a new GitHub data build (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is sent only to api.github.com. Not needed on the local server.</p>
+      <label>Finnhub key for this browser's own stock stream (optional)<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
+      <p class="bb-note">Leave empty when a server relays the stream: a free Finnhub key allows one connection at a time. These two are stored in this browser.</p>
+      </fieldset>
+      </div>
+      <p class="bb-note bb-form-err" id="settings-err" role="alert" hidden></p>
+      <div class="bb-form-actions"><button type="button" id="settings-cancel">CANCEL</button><button value="save" class="primary" id="settings-save">SAVE</button></div>
     </div>
   </form>
 </dialog>

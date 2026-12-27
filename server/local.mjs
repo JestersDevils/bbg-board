@@ -8,15 +8,16 @@
 //                        for US stocks, Finnhub for FX and as the fallback; sent to the app in Finnhub's message format
 //   POST /proxy/pull     rebuild data/market.json now with tools/fetch_data.py (also on its own every 15 min;
 //                        PULL_MARKET_MIN / PULL_OFF_MIN change it; the build caches its keyed sources)
-// Keys come only from environment variables, which server/start-local.ps1 fills from the encrypted file written by
-// server/set-keys.ps1. They are never sent to a browser, written to disk or logged. Zero dependencies; Node 22+.
+//   POST /proxy/keys     save or remove keys typed in the app's KEYS & LOGINS tab; only from this PC (http://localhost)
+// Keys come from environment variables, which server/start-local.ps1 fills from the encrypted file written by
+// server/set-keys.ps1 or server/save-keys.ps1. They are never sent back to a browser, written unencrypted or logged. Zero dependencies; Node 22+.
 // Usage: node server/local.mjs [--port 8080] [--localhost]
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/live-proxy.js';
 
@@ -33,8 +34,10 @@ fs.mkdirSync(path.dirname(SNAP), { recursive: true });
 
 const SECRET_NAMES = ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY', 'ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY', 'BLS_CONTACT_EMAIL'];
 const secret = (k) => (process.env[k] || '').trim();
-const SECRET_VALUES = SECRET_NAMES.map(secret).filter((v) => v.length >= 6);
-const mask = (s) => SECRET_VALUES.reduce((t, v) => t.split(v).join('***'), String(s == null ? '' : s));
+const secretValues = new Set();   // every value used since the start, replaced ones included, so none reaches the log
+const rememberSecrets = () => SECRET_NAMES.map(secret).filter((v) => v.length >= 6).forEach((v) => secretValues.add(v));
+rememberSecrets();
+const mask = (s) => [...secretValues].reduce((t, v) => t.split(v).join('***'), String(s == null ? '' : s));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), mask(a.join(' ')));
 
 // ---------- The Worker, run locally ----------
@@ -50,7 +53,8 @@ const kv = {
 const env = { ITICK_KV: kv, DATA_TASKS_PER_RUN: '3', ITICK_CALLS: '1', EVERY_FH: '2', EVERY_RSS0: '5', EVERY_RSS1: '5',   // Google News (AP, Reuters) answers 429 when asked more often
    EVERY_FF: '15', EVERY_FEDWATCH: '10', EVERY_TREASURY: '30' };   // Forex Factory throttles frequent reads: 15 min
 for (const k of ['DATA_TASKS_PER_RUN', 'ITICK_CALLS', 'ITICK_SYMBOLS', 'EVERY_FH', 'EVERY_RSS0', 'EVERY_RSS1', 'EVERY_FF', 'EVERY_FEDWATCH', 'EVERY_TREASURY']) if (process.env[k]) env[k] = process.env[k];
-for (const k of ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY']) if (secret(k)) env[k] = secret(k);
+const loadWorkerKeys = () => ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'].forEach((k) => { if (secret(k)) env[k] = secret(k); else delete env[k]; });
+loadWorkerKeys();
 
 let running = false, firstRun = true;
 async function scheduled() {
@@ -74,7 +78,7 @@ const workerCall = async (pathAndQuery) => {
 async function data(res) {
   const j = await workerCall('/data');
   j.source = 'Local server';
-  (j.feeds || []).forEach((f) => { f.group = 'Local server'; f.detail = String(f.detail || '').replace(/Worker secret (\w+) not set/, '$1 not saved: run set-keys.bat'); });
+  (j.feeds || []).forEach((f) => { f.group = 'Local server'; f.detail = String(f.detail || '').replace(/Worker secret (\w+) not set/, '$1 not saved: add it in SETTINGS → KEYS & LOGINS on the PC, or run set-keys.bat'); });
   send(res, 200, j);
 }
 
@@ -153,7 +157,7 @@ function upstream(name, url, { onOpen, onMessage, fatal }) {
     if (u.closed) return;
     try { u.sock = new WebSocket(url); } catch (e) { hub.status[name] = 'error: ' + e.message; return; }
     u.sock.onopen = () => { u.retry = 0; hub.status[name] = 'connected'; onOpen(u); };
-    u.sock.onmessage = (ev) => { try { onMessage(u, JSON.parse(ev.data)); } catch (e) { /* ignore malformed frame */ } };
+    u.sock.onmessage = (ev) => { if (u.closed) return; try { onMessage(u, JSON.parse(ev.data)); } catch (e) { /* ignore malformed frame */ } };
     u.sock.onerror = () => {};
     u.sock.onclose = (ev) => {
       u.ready = false;
@@ -169,7 +173,8 @@ function upstream(name, url, { onOpen, onMessage, fatal }) {
   return u;
 }
 
-let alpacaFeed = (process.env.ALPACA_FEED || 'sip').toLowerCase();
+const ALPACA_FEED = (process.env.ALPACA_FEED || 'sip').toLowerCase();
+let alpacaFeed = ALPACA_FEED;
 function startAlpaca() {
   hub.alpaca = upstream('alpaca', 'wss://stream.data.alpaca.markets/v2/' + alpacaFeed, {
     onOpen: (u) => { u.subs = new Set(); u.send({ action: 'auth', key: secret('ALPACA_API_KEY_ID'), secret: secret('ALPACA_API_SECRET_KEY') }); },
@@ -186,7 +191,7 @@ function startAlpaca() {
 }
 function alpacaOff(why) {
   hub.alpacaDown = true; hub.alpaca = null; hub.status.alpaca = 'off: ' + why + ' (stocks use Finnhub)';
-  setTimeout(() => { if (secret('ALPACA_API_KEY_ID')) { hub.alpacaDown = false; if (hub.clients.size) { startAlpaca(); syncSubs(); } } }, 30 * 60000);   // try again in 30 min
+  setTimeout(() => { if (hub.alpacaDown && secret('ALPACA_API_KEY_ID') && secret('ALPACA_API_SECRET_KEY')) { hub.alpacaDown = false; if (hub.clients.size) { startAlpaca(); syncSubs(); } } }, 30 * 60000);   // try again in 30 min
   syncSubs();
 }
 function startFinnhub() {
@@ -209,10 +214,19 @@ function syncSubs() {   // subscribe each wanted symbol on the right upstream, a
     u.subs = new Set(want);
   }
 }
-function streamOpened(c) {
-  hub.clients.add(c); clearTimeout(hub.idleTimer);
+function startStreams() {
   if (!hub.alpacaDown && !hub.alpaca) startAlpaca();
   if (secret('FINNHUB_API_KEY') && !hub.finnhub) startFinnhub();
+}
+function restartStreams() {   // after a stream key changed
+  hub.alpaca && hub.alpaca.close(); hub.finnhub && hub.finnhub.close();
+  hub.alpaca = hub.finnhub = null; hub.status = {}; alpacaFeed = ALPACA_FEED;
+  hub.alpacaDown = !(secret('ALPACA_API_KEY_ID') && secret('ALPACA_API_SECRET_KEY'));
+  if (hub.clients.size) startStreams();
+}
+function streamOpened(c) {
+  hub.clients.add(c); clearTimeout(hub.idleTimer);
+  startStreams();
   if (!hub.alpaca && !hub.finnhub) c.send(JSON.stringify({ type: 'error', msg: 'no Alpaca or Finnhub key on the local server: run server\\set-keys.ps1' }));
 }
 function streamClosed(c) {
@@ -267,6 +281,59 @@ function acceptWebSocket(req, socket) {
   streamOpened(c);
 }
 
+// ---------- Saving keys from the app ----------
+// Only a page opened on this PC as http://localhost may change keys: other devices would send them unencrypted over the
+// network. The Host check stops DNS rebinding, and Origin + JSON stop other sites' pages from posting here.
+function keysEditable(req) {
+  const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  return (ip === '::1' || /^127\./.test(ip)) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+}
+function readBody(req, max) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const parts = [];
+    req.on('data', (d) => { n += d.length; if (n > max) { reject(new Error('request too large')); req.destroy(); } else parts.push(d); });
+    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+function saveKeys(change) {   // resolves when the encrypted file is written; the keys go through standard input
+  return new Promise((resolve, reject) => {
+    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'server', 'save-keys.ps1')], { windowsHide: true, timeout: 30000 });
+    let err = '';
+    ps.stderr.on('data', (d) => { err += d; });
+    ps.stdin.on('error', () => {});   // reported by 'error' or 'close'
+    ps.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? 'PowerShell was not found: saving keys here needs Windows' : e.message)));
+    ps.on('close', (code) => { if (code === 0) return resolve(); log('saving keys failed:', err.trim().slice(0, 300)); reject(new Error('the encrypted key file could not be written (see the server window)')); });
+    ps.stdin.end(JSON.stringify(change));
+  });
+}
+let savingKeys = false;
+async function keysRoute(req, res) {
+  if (!keysEditable(req)) return send(res, 403, { ok: false, message: `keys can only be changed on the PC that runs the server, at http://localhost:${PORT}/` });
+  if (!req.headers.origin || !sameOrigin(req) || !/^application\/json\b/.test(req.headers['content-type'] || '')) return send(res, 403, { ok: false, message: 'cross-site request refused' });
+  if (savingKeys) return send(res, 409, { ok: false, message: 'keys are already being saved' });
+  savingKeys = true;
+  try {
+    let j; try { j = JSON.parse(await readBody(req, 16384)); } catch (e) { return send(res, 400, { ok: false, message: 'bad request' }); }
+    const set = {}, remove = SECRET_NAMES.filter((k) => Array.isArray(j && j.remove) && j.remove.includes(k));
+    for (const k of SECRET_NAMES) {
+      const v = j && j.set && j.set[k]; if (v == null || v === '') continue;
+      if (typeof v !== 'string' || !/^[\x21-\x7e]{1,300}$/.test(v.trim())) return send(res, 400, { ok: false, message: k + ' has spaces or characters a key cannot contain' });
+      set[k] = v.trim();
+    }
+    const changed = [...new Set([...Object.keys(set), ...remove])];
+    if (!changed.length) return send(res, 400, { ok: false, message: 'nothing to save' });
+    Object.values(set).filter((v) => v.length >= 6).forEach((v) => secretValues.add(v));
+    try { await saveKeys({ set, remove: remove.filter((k) => !(k in set)) }); } catch (e) { return send(res, 500, { ok: false, message: mask(e.message) }); }
+    changed.forEach((k) => { if (k in set) process.env[k] = set[k]; else delete process.env[k]; });
+    loadWorkerKeys();
+    if (changed.some((k) => /^(FINNHUB|ALPACA)_/.test(k))) restartStreams();
+    log('keys updated from the dashboard:', changed.join(', '));
+    send(res, 200, { ok: true, keys: keysSaved() });
+  } finally { savingKeys = false; }
+}
+const keysSaved = () => Object.fromEntries(SECRET_NAMES.map((k) => [k, !!secret(k)]));
+
 // ---------- HTTP ----------
 // LAN only: loopback, private (RFC 1918), link-local and IPv6 unique-local addresses. Everything else is refused,
 // on top of the Windows Firewall rule (Private profile, local subnet).
@@ -288,9 +355,10 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = u.pathname;
   try {
     if (req.method === 'POST' && p === '/proxy/pull') return await pullRoute(req, res);
+    if (req.method === 'POST' && p === '/proxy/keys') return await keysRoute(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     if (p === '/proxy/health') return send(res, 200, { ok: true, local: true, pull: true, live: true, data: true, stream: !!(secret('FINNHUB_API_KEY') || !hub.alpacaDown),
-      keys: Object.fromEntries(SECRET_NAMES.map((k) => [k, !!secret(k)])), stream_status: hub.status, stream_clients: hub.clients.size,
+      keys: keysSaved(), keys_editable: keysEditable(req), stream_status: hub.status, stream_clients: hub.clients.size,
       snapshot: { age_min: Number.isFinite(snapAgeMin()) ? Math.round(snapAgeMin()) : null, next_in_min: pullEveryMin(), last: pullState } });
     if (p === '/proxy/live') return await live(u, res);
     if (p.startsWith('/proxy/coingecko/')) return await coingecko(p.slice(17), u.search, res);

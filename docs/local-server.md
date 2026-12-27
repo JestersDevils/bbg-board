@@ -10,7 +10,9 @@ shared stock stream and a local snapshot build. GitHub Pages and the `bbg-live` 
    (`python -m pip install --user -r tools/requirements.txt`).
 2. Double-click `set-keys.bat` and type each key when asked (input is hidden; Enter keeps what is saved or skips it).
    Keys are stored with Windows DPAPI, encrypted to your Windows account, in `%USERPROFILE%\.bbg-board\keys.xml`,
-   outside the repository. Run it again any time to change one key.
+   outside the repository. Run it again any time to change one key, or use ⚙ SETTINGS → KEYS & LOGINS at
+   http://localhost:8080/ on this PC: it updates the same file and the running server uses the new key right away.
+   Other devices only see which keys are saved. (On the PC itself, the LAN address counts as another device.)
 3. Windows Firewall: one inbound rule, "bbg-board LAN server (TCP 8080)": TCP 8080, Private profile, remote
    addresses LocalSubnet, program `node.exe`. The server itself also refuses any address that is not loopback,
    private (10/8, 172.16/12, 192.168/16), link-local or IPv6 unique-local.

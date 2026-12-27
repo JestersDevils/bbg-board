@@ -46,10 +46,14 @@ The free key allows 25 calls a day, so earnings and indicators are cached and re
 | Setting | Notes |
 |---|---|
 | Auto-refresh | Market schedule (default), fixed interval, or off |
-| Live streaming | Finnhub key for stock/FX streaming, quote relay URL, poll interval |
-| GitHub token | Optional: lets ⟳ REFRESH start a new data build right away |
+| Live streaming | On/off, quote relay URL, poll interval |
 
-Keys and tokens are saved only in that browser's localStorage.
+The **KEYS & LOGINS** tab holds everything secret:
+
+| Key | Where it is kept |
+|---|---|
+| Data provider keys (Finnhub, iTick, Massive, Alpha Vantage, Eulerpool, Alpaca, BLS email) | Encrypted on the PC that runs the LAN server. Editable only there, at http://localhost:8080/; never sent back to the page |
+| GitHub token (optional: lets ⟳ REFRESH start a data build) and this browser's own Finnhub key (optional) | That browser's localStorage |
 
 ## Files
 ```
@@ -102,7 +106,7 @@ gives a link that applies the same layout on another device or browser; LOAD LAY
 ### Refresh & schedule
 * **⟳ REFRESH** always loads the newest copy of the data (bypassing browser and CDN caches, never going back to an
   older copy) plus live crypto prices. To make it start a brand-new data pull as well, add a GitHub token in
-  ⚙ SETTINGS: a fine-grained token for this repository only with **Actions: Read and write**. It is stored only in
+  ⚙ SETTINGS → KEYS & LOGINS: a fine-grained token for this repository only with **Actions: Read and write**. It is stored only in
   that browser and sent only to api.github.com. The app shows a timer and loads the new snapshot when it's ready
   (about 2–4 min). On the bundled local server, REFRESH runs `tools/fetch_data.py` on your computer instead
   (needs `pip install -r tools/requirements.txt`; set `ALPHAVANTAGE_API_KEY` for calendar extras).
@@ -153,4 +157,4 @@ can't read Yahoo directly (no CORS), which is why futures/indices need the relay
 ### Optional secret: FINNHUB_API_KEY
 Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News
 and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's.
-Secrets stay on GitHub; the page never receives them. (For tick-by-tick streaming in the browser, enter keys in ⚙ SETTINGS on that device.)
+Secrets stay on GitHub; the page never receives them. (For tick-by-tick streaming in the browser, enter a key in ⚙ SETTINGS → KEYS & LOGINS on that device.)
