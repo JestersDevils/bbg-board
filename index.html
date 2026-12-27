@@ -106,6 +106,12 @@
       </div>
     </section>
 
+    <section class="bb-panel wide" id="policy-panel">
+      <h2 class="bb-h"><span>CENTRAL BANKS · RATE ODDS</span><small id="pol-sub">—</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Central bank</th><th class="l">Next meeting</th><th>P(cut)</th><th>P(hold)</th><th>P(hike)</th><th>Expected (bp)</th><th class="l">Furthest priced meeting</th><th>Total by then (bp)</th></tr></thead><tbody id="pol-rows"></tbody></table>
+        <p class="bb-note" id="pol-note"></p></div>
+    </section>
+
     <section class="bb-panel wide" id="futures-panel">
       <h2 class="bb-h"><span>FUTURES</span><small>Front month · expected cash open from futures</small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th><th>Cash index</th><th>Cash close</th><th id="fut-open-h">Exp. cash open</th><th>Gap</th><th>Gap %</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
@@ -164,6 +170,31 @@
         <div class="bb-tw"><table><thead id="curve-head"></thead><tbody id="curve-rows"></tbody></table></div>
         <p class="bb-note" id="curve-note"></p>
       </div>
+    </section>
+
+    <section class="bb-panel wide" id="gyield-panel">
+      <h2 class="bb-h"><span>WORLD GOVERNMENT YIELDS · INFLATION EXPECTATIONS</span><small id="gy-sub">—</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi" id="gy-kpis"></div>
+        <div class="bb-tw"><table><thead><tr><th class="l">Country</th><th>2Y %</th><th>1D (bp)</th><th>5Y %</th><th>1D (bp)</th><th>10Y %</th><th>1D (bp)</th><th>1W (bp)</th><th>30Y %</th><th>1D (bp)</th><th>2s10s (bp)</th><th>10Y vs US (bp)</th><th>As of</th></tr></thead><tbody id="gy-rows"></tbody></table></div>
+        <p class="bb-note" id="gy-note"></p>
+      </div>
+    </section>
+
+    <section class="bb-panel wide" id="auctions-panel">
+      <h2 class="bb-h"><span>US TREASURY AUCTIONS</span><small id="auc-sub">—</small></h2>
+      <div class="bb-body bb-tw">
+        <h3 class="bb-sub">Coming up</h3>
+        <table><thead><tr><th class="l">Date</th><th class="l">Closes (ET)</th><th class="l">Security</th><th>Size $bn</th></tr></thead><tbody id="aucu-rows"></tbody></table>
+        <h3 class="bb-sub">Latest results</h3>
+        <table><thead><tr><th class="l">Date</th><th class="l">Security</th><th>Size $bn</th><th>Rate</th><th>Bid-to-cover</th><th>Indirect %</th><th>Direct %</th><th>Dealers %</th></tr></thead><tbody id="aucr-rows"></tbody></table>
+        <p class="bb-note" id="auc-note"></p></div>
+    </section>
+
+    <section class="bb-panel wide" id="cot-panel">
+      <h2 class="bb-h"><span>FUTURES POSITIONING · CFTC</span><small id="cot-sub">—</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Contract</th><th>Speculators net</th><th>1W change</th><th>Net % of open interest</th><th>Long</th><th>Short</th><th>Open interest</th><th>As of</th></tr></thead><tbody id="cot-rows"></tbody></table>
+        <p class="bb-note" id="cot-note"></p></div>
     </section>
 
     <section class="bb-panel" id="fx-panel">

@@ -309,6 +309,8 @@ def main(out):
             ev['cds'] = cds.build(ERRORS)
         except Exception:
             ERRORS.append('cds: ' + traceback.format_exc(limit=1))
+        import narwhal
+        ev['narwhal'] = narwhal.build(NOW.to_pydatetime(), ERRORS)
         try:
             import fedwatch
             fomc, _ = events.cached('fomc_schedule', 24, events.fomc_schedule, ERRORS)
@@ -321,7 +323,7 @@ def main(out):
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
     mark('yahoo', len(quotes) > 0, f'{len(quotes)} of {len(Q)} instruments')
     FEEDS = [('Prices', 'massive', 'Massive futures settlements'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
-             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'eulerpool', 'Eulerpool credit (sovereign spreads, credit spreads, default probabilities)'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
+             ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'eulerpool', 'Eulerpool credit (sovereign spreads, credit spreads, default probabilities)'), ('Prices', 'narwhal', 'Narwhal (rate odds, world yields, auctions, positioning)'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'massive_events', 'Massive corporate events (earnings, dividends)'), ('Calendar', 'massive_economy', 'Massive funding conditions + economy'),
              ('Calendar', 'econ_indicators', 'Economic data (cache)'), ('Calendar', 'massive_econ', 'Massive economic data'),

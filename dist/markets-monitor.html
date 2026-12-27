@@ -349,6 +349,12 @@ dialog .bb-tabs button[aria-selected="true"] { background:#3a2a10; color:#ffa028
       </div>
     </section>
 
+    <section class="bb-panel wide" id="policy-panel">
+      <h2 class="bb-h"><span>CENTRAL BANKS · RATE ODDS</span><small id="pol-sub">—</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Central bank</th><th class="l">Next meeting</th><th>P(cut)</th><th>P(hold)</th><th>P(hike)</th><th>Expected (bp)</th><th class="l">Furthest priced meeting</th><th>Total by then (bp)</th></tr></thead><tbody id="pol-rows"></tbody></table>
+        <p class="bb-note" id="pol-note"></p></div>
+    </section>
+
     <section class="bb-panel wide" id="futures-panel">
       <h2 class="bb-h"><span>FUTURES</span><small>Front month · expected cash open from futures</small></h2>
       <div class="bb-body bb-tw"><table><thead><tr><th>Contract</th><th class="l">Name</th><th>Last</th><th>Chg</th><th>%Chg</th><th>High</th><th>Low</th><th>Time</th><th>Cash index</th><th>Cash close</th><th id="fut-open-h">Exp. cash open</th><th>Gap</th><th>Gap %</th></tr></thead><tbody id="fut-rows"></tbody></table></div>
@@ -407,6 +413,31 @@ dialog .bb-tabs button[aria-selected="true"] { background:#3a2a10; color:#ffa028
         <div class="bb-tw"><table><thead id="curve-head"></thead><tbody id="curve-rows"></tbody></table></div>
         <p class="bb-note" id="curve-note"></p>
       </div>
+    </section>
+
+    <section class="bb-panel wide" id="gyield-panel">
+      <h2 class="bb-h"><span>WORLD GOVERNMENT YIELDS · INFLATION EXPECTATIONS</span><small id="gy-sub">—</small></h2>
+      <div class="bb-body">
+        <div class="bb-kpi" id="gy-kpis"></div>
+        <div class="bb-tw"><table><thead><tr><th class="l">Country</th><th>2Y %</th><th>1D (bp)</th><th>5Y %</th><th>1D (bp)</th><th>10Y %</th><th>1D (bp)</th><th>1W (bp)</th><th>30Y %</th><th>1D (bp)</th><th>2s10s (bp)</th><th>10Y vs US (bp)</th><th>As of</th></tr></thead><tbody id="gy-rows"></tbody></table></div>
+        <p class="bb-note" id="gy-note"></p>
+      </div>
+    </section>
+
+    <section class="bb-panel wide" id="auctions-panel">
+      <h2 class="bb-h"><span>US TREASURY AUCTIONS</span><small id="auc-sub">—</small></h2>
+      <div class="bb-body bb-tw">
+        <h3 class="bb-sub">Coming up</h3>
+        <table><thead><tr><th class="l">Date</th><th class="l">Closes (ET)</th><th class="l">Security</th><th>Size $bn</th></tr></thead><tbody id="aucu-rows"></tbody></table>
+        <h3 class="bb-sub">Latest results</h3>
+        <table><thead><tr><th class="l">Date</th><th class="l">Security</th><th>Size $bn</th><th>Rate</th><th>Bid-to-cover</th><th>Indirect %</th><th>Direct %</th><th>Dealers %</th></tr></thead><tbody id="aucr-rows"></tbody></table>
+        <p class="bb-note" id="auc-note"></p></div>
+    </section>
+
+    <section class="bb-panel wide" id="cot-panel">
+      <h2 class="bb-h"><span>FUTURES POSITIONING · CFTC</span><small id="cot-sub">—</small></h2>
+      <div class="bb-body bb-tw"><table><thead><tr><th class="l">Contract</th><th>Speculators net</th><th>1W change</th><th>Net % of open interest</th><th>Long</th><th>Short</th><th>Open interest</th><th>As of</th></tr></thead><tbody id="cot-rows"></tbody></table>
+        <p class="bb-note" id="cot-note"></p></div>
     </section>
 
     <section class="bb-panel" id="fx-panel">
@@ -1038,7 +1069,7 @@ window.MM_LIVE = (() => {
   // ---------- render ----------
   function render(liveOnly) {
     const m = state.model, s = API.settings();
-    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
+    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|fedwatch|narwhal)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
     if (!m) { $('meta').textContent = PROVIDERS[s.provider].label; return; }
     const g = m.groups, clock = m.clock, live = clock && clock.is_open;
@@ -1129,6 +1160,7 @@ window.MM_LIVE = (() => {
     renderCrypto(m);
     if (!liveOnly) renderCds(m);
     if (!liveOnly) renderMassiveEcon(m);
+    if (!liveOnly) renderNarwhal(m);
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
@@ -1603,6 +1635,51 @@ window.MM_LIVE = (() => {
     tb.replaceChildren(...rows);
     $('econ-sub').textContent = e.length + ' series · Massive';
     $('econ-note').textContent = (x.source || 'Massive') + '. YoY/MoM computed from the index levels. Up/down colours show direction only, not good or bad.' + (x.saved ? ` Fetched ${fx.ago(x.saved)}; refreshed every 6 h.` : '');
+  }
+
+  // ---------- Narwhal: rate odds, world yields, auctions, positioning (build data only; tools/narwhal.py) ----------
+  function renderNarwhal(m) {
+    const x = (m.narwhal !== undefined ? m.narwhal : (state.extras || {}).narwhal) || {};
+    const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'narwhal');
+    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null && /not set/.test(feed.detail) ? 'add the NARWHAL_API_KEY GitHub secret.' : feed.detail) : 'waiting for the next data build.');
+    const none = (n) => Array(n).fill(1);
+    const p0 = (v) => (bad(v) ? '—' : (v * 100).toFixed(0) + '%');
+    const int = (v) => (bad(v) ? '—' : Math.round(v).toLocaleString('en-US'));
+    const sint = (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + int(v));
+    const saved = x.saved ? ` Fetched ${fx.ago(x.saved)}.` : '';
+    // central banks
+    const pol = x.policy || [];
+    fill($('pol-rows'), pol, [{ f: 'name', cls: 'l sym' }, { node: (r) => fx.date(r.meetings[0].date), cls: 'l' },
+      { node: (r) => p0(r.meetings[0].p_cut), cls: (r) => (r.meetings[0].p_cut > 0.5 ? 'dn' : '') }, { node: (r) => p0(r.meetings[0].p_hold), cls: (r) => (r.meetings[0].p_hold > 0.5 ? 'surp' : '') },
+      { node: (r) => p0(r.meetings[0].p_hike), cls: (r) => (r.meetings[0].p_hike > 0.5 ? 'up' : '') }, { node: (r) => fx.bp(r.meetings[0].exp_bp), cls: (r) => fx.dir(r.meetings[0].exp_bp) },
+      { node: (r) => (r.meetings.length > 1 ? fx.date(r.meetings[r.meetings.length - 1].date) : '—'), cls: 'l' },
+      { node: (r) => (r.meetings.length > 1 ? fx.bp(r.meetings[r.meetings.length - 1].cum_bp) : '—'), cls: (r) => (r.meetings.length > 1 ? fx.dir(r.meetings[r.meetings.length - 1].cum_bp) : 'flat') }], why);
+    $('pol-sub').textContent = pol.length ? 'Kalshi + Polymarket · Narwhal' : '—';
+    $('pol-note').textContent = pol.length ? 'Odds from prediction markets, so the Fed row can differ from the fed funds futures window. Thinly traded meetings can be noisy.' + saved : '';
+    // world yields + inflation expectations
+    const yl = x.yields || [], y = (r, t) => (r.yields || {})[t] || {}, py = (v) => (bad(v) ? '—' : (+v).toFixed(2));
+    const col = (t) => [{ node: (r) => py(y(r, t).y), cls: t === '10y' ? 'surp' : '' }, { node: (r) => fx.bp(y(r, t).d1), cls: (r) => fx.dir(y(r, t).d1) }];
+    const s210 = (r) => (bad(y(r, '10y').y) || bad(y(r, '2y').y) ? null : Math.round((y(r, '10y').y - y(r, '2y').y) * 100));
+    fill($('gy-rows'), yl, [{ f: 'name', cls: 'l sym' }, ...col('2y'), ...col('5y'), ...col('10y'), { node: (r) => fx.bp(y(r, '10y').w1), cls: (r) => fx.dir(y(r, '10y').w1) }, ...col('30y'),
+      { node: (r) => sint(s210(r)), cls: (r) => (s210(r) < 0 ? 'dn' : '') }, { f: 'vs_us', fmt: sint }, { f: 'date', fmt: fx.date }], why);
+    $('gy-kpis').replaceChildren(...(x.inflation || []).map((i) => el('div', null, el('span', { textContent: i.name }), el('b', { textContent: py(i.value) + '%', title: 'as of ' + i.period }))));
+    $('gy-sub').textContent = yl.length ? 'Daily official curves · Narwhal' : '—';
+    $('gy-note').textContent = yl.length ? 'Closing curves from each central bank or treasury; the UK and Australia can run a week or more behind, and curve methods differ, so check As of before comparing. Breakevens and the 5Y5Y forward are the US inflation rates priced by nominal and inflation-linked Treasuries.' + saved : '';
+    // auctions
+    const au = x.auctions || {}, sec = (r) => (r.term || '') + ' ' + ({ tips: 'TIPS', frn: 'FRN', cmb: 'cash bill' }[r.type] || r.type || '') + (r.reopening ? ' (reopening)' : '');
+    const share = (v) => (bad(v) ? '—' : (+v).toFixed(0) + '%'), bn = (v) => (bad(v) ? '—' : (+v).toFixed(0));
+    fill($('aucu-rows'), au.upcoming, [{ f: 'date', fmt: fx.date, cls: 'l' }, { f: 'time', cls: 'l' }, { node: sec, cls: 'l sym' }, { f: 'size_bn', fmt: bn }], x.saved ? 'No auctions announced.' : why);
+    fill($('aucr-rows'), au.results, [{ f: 'date', fmt: fx.date, cls: 'l' }, { node: sec, cls: 'l sym' }, { f: 'size_bn', fmt: bn },
+      { f: 'rate', fmt: (v, r) => (bad(v) ? '—' : (+v).toFixed(3) + '%' + (r.rate_kind === 'yield' ? '' : ' ' + r.rate_kind)) }, { f: 'btc', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(2)), cls: 'surp' },
+      { f: 'indirect', fmt: share }, { f: 'direct', fmt: share }, { f: 'dealer', fmt: share }], x.saved ? 'No results yet.' : why);
+    $('auc-sub').textContent = x.auctions ? 'TreasuryDirect · Narwhal' : '—';
+    $('auc-note').textContent = x.auctions ? 'Higher bid-to-cover and indirect share mean stronger demand; a high dealer share means weaker demand. Shares are of the accepted amount.' + saved : '';
+    // positioning
+    const cot = x.positions || [];
+    fill($('cot-rows'), cot, [{ f: 'name', cls: 'l sym' }, { f: 'net', fmt: sint, cls: (r) => fx.dir(r.net) + ' surp' }, { f: 'chg', fmt: sint, cls: (r) => fx.dir(r.chg) },
+      { f: 'pct_oi', fmt: fx.pct, cls: (r) => fx.dir(r.pct_oi) }, { f: 'long', fmt: int }, { f: 'short', fmt: int }, { f: 'oi', fmt: int }, { f: 'date', fmt: fx.date }], why);
+    $('cot-sub').textContent = cot.length ? 'Commitments of Traders · Narwhal' : '—';
+    $('cot-note').textContent = cot.length ? 'Contracts held by large speculators (non-commercial traders), futures only. Usually counted on Tuesday and published on Friday.' : '';
   }
 
   // ---------- crypto (live from CoinGecko, snapshot as fallback) ----------
