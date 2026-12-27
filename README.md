@@ -66,6 +66,7 @@ js/providers/snapshot.js   reads the free market.json snapshot
 tools/fetch_data.py   builds market.json (Yahoo via yfinance, U.S. Treasury, NYSE calendar)
 tools/events.py       calendar, earnings, US data, news (Forex Factory, Massive, Alpha Vantage, RSS)
 tools/massive.py      Massive futures settlements + economic data
+tools/narwhal.py      Narwhal: rate odds, world yields, auctions, positioning, and its monthly spending limit
 tools/requirements.txt  Python packages for fetch_data.py
 manifest.webmanifest  PWA manifest      sw.js  offline app shell
 .github/workflows/pages.yml     builds data + deploys Pages (every 10 min)
@@ -140,11 +141,18 @@ are recalculated from each new futures price. The header shows each live source:
 Yahoo's CME futures prices are typically ~10 min delayed; cash indices and FX are close to real time. Browsers
 can't read Yahoo directly (no CORS), which is why futures and indices are live only on a local server.
 
-### Optional secrets: MASSIVE_API_KEY, EULERPOOL_API_KEY
+### Optional secrets: MASSIVE_API_KEY, NARWHAL_API_KEY, EULERPOOL_API_KEY
 - **MASSIVE_API_KEY** (massive.com, formerly Polygon.io; the free Basic plan is enough): official CME **settlement prices**
   for ES, NQ, YM and RTY, used as the previous close for the day's change (the FEEDS dialog shows the contract and session).
   It also supplies the economic data listed above. The plan allows 5 calls a minute, so the build spaces its calls 12.5 s apart.
   It caches settlements for 3 hours and economic data for a day, or until a covered release comes out.
+- **NARWHAL_API_KEY** (narwhalapi.com, sent only to `api.narwhalapi.com`; free plan, $10 of credit a month). It feeds four windows:
+  central bank rate odds (every build, at most every 3 hours), world government yields with US inflation expectations and Treasury
+  auctions (twice a day), and CFTC futures positioning (weekly). It has no stock index futures, so ES and NQ still come from Yahoo.
+  Normal use is about $4 to $5 a month. `tools/narwhal.py` keeps it under the $10:
+  - Only the GitHub build calls Narwhal. The LAN server copies the result from the published site, so it needs no key.
+  - A running total stops at $9.00 a month, and no call is made when Narwhal reports less than $0.50 left.
+  - When the limit is reached, the windows keep their last data until the credit renews on the 1st. FEEDS shows the total.
 - **EULERPOOL_API_KEY** (eulerpool.com, sent only to `api.eulerpool.com`). It feeds the credit windows, three calls refreshed every 12 hours:
   - **Sovereign Credit:** G10 default spreads, ratings and country risk premiums from `/api/1/macro/country-risk`, which uses the Damodaran method and updates weekly.
   - **Corporate Credit:** corporate credit spread indices from `/api/1/macro/credit-spreads` (ICE BofA OAS and Moody's Baa/Aaa, via FRED), plus implied default probabilities by credit bucket from `/api/1/fixed-income/default-probabilities`.

@@ -67,7 +67,7 @@
   // ---------- render ----------
   function render(liveOnly) {
     const m = state.model, s = API.settings();
-    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|fedwatch)/.test(e)).slice(0, 3)].filter(Boolean);
+    const msgs = [state.error, ...((m && m.errors) || []).filter((e) => !/^(news |ff_|av_|bls_|fedwatch|narwhal)/.test(e)).slice(0, 3)].filter(Boolean);
     $('error').hidden = !msgs.length; $('error').textContent = msgs.join('\n');
     if (!m) { $('meta').textContent = PROVIDERS[s.provider].label; return; }
     const g = m.groups, clock = m.clock, live = clock && clock.is_open;
@@ -158,6 +158,7 @@
     renderCrypto(m);
     if (!liveOnly) renderCds(m);
     if (!liveOnly) renderMassiveEcon(m);
+    if (!liveOnly) renderNarwhal(m);
     $('foot').textContent = 'Updated in app ' + (state.updated ? state.updated.toLocaleTimeString() : '—') + scheduleText() +
       (m.generated_at ? ' · data generated ' + new Date(m.generated_at).toLocaleString() : '');
     document.dispatchEvent(new CustomEvent('mm:model', { detail: m }));
@@ -632,6 +633,51 @@
     tb.replaceChildren(...rows);
     $('econ-sub').textContent = e.length + ' series · Massive';
     $('econ-note').textContent = (x.source || 'Massive') + '. YoY/MoM computed from the index levels. Up/down colours show direction only, not good or bad.' + (x.saved ? ` Fetched ${fx.ago(x.saved)}; refreshed every 6 h.` : '');
+  }
+
+  // ---------- Narwhal: rate odds, world yields, auctions, positioning (build data only; tools/narwhal.py) ----------
+  function renderNarwhal(m) {
+    const x = (m.narwhal !== undefined ? m.narwhal : (state.extras || {}).narwhal) || {};
+    const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'narwhal');
+    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null && /not set/.test(feed.detail) ? 'add the NARWHAL_API_KEY GitHub secret.' : feed.detail) : 'waiting for the next data build.');
+    const none = (n) => Array(n).fill(1);
+    const p0 = (v) => (bad(v) ? '—' : (v * 100).toFixed(0) + '%');
+    const int = (v) => (bad(v) ? '—' : Math.round(v).toLocaleString('en-US'));
+    const sint = (v) => (bad(v) ? '—' : (v > 0 ? '+' : '') + int(v));
+    const saved = x.saved ? ` Fetched ${fx.ago(x.saved)}.` : '';
+    // central banks
+    const pol = x.policy || [];
+    fill($('pol-rows'), pol, [{ f: 'name', cls: 'l sym' }, { node: (r) => fx.date(r.meetings[0].date), cls: 'l' },
+      { node: (r) => p0(r.meetings[0].p_cut), cls: (r) => (r.meetings[0].p_cut > 0.5 ? 'dn' : '') }, { node: (r) => p0(r.meetings[0].p_hold), cls: (r) => (r.meetings[0].p_hold > 0.5 ? 'surp' : '') },
+      { node: (r) => p0(r.meetings[0].p_hike), cls: (r) => (r.meetings[0].p_hike > 0.5 ? 'up' : '') }, { node: (r) => fx.bp(r.meetings[0].exp_bp), cls: (r) => fx.dir(r.meetings[0].exp_bp) },
+      { node: (r) => (r.meetings.length > 1 ? fx.date(r.meetings[r.meetings.length - 1].date) : '—'), cls: 'l' },
+      { node: (r) => (r.meetings.length > 1 ? fx.bp(r.meetings[r.meetings.length - 1].cum_bp) : '—'), cls: (r) => (r.meetings.length > 1 ? fx.dir(r.meetings[r.meetings.length - 1].cum_bp) : 'flat') }], why);
+    $('pol-sub').textContent = pol.length ? 'Kalshi + Polymarket · Narwhal' : '—';
+    $('pol-note').textContent = pol.length ? 'Odds from prediction markets, so the Fed row can differ from the fed funds futures window. Thinly traded meetings can be noisy.' + saved : '';
+    // world yields + inflation expectations
+    const yl = x.yields || [], y = (r, t) => (r.yields || {})[t] || {}, py = (v) => (bad(v) ? '—' : (+v).toFixed(2));
+    const col = (t) => [{ node: (r) => py(y(r, t).y), cls: t === '10y' ? 'surp' : '' }, { node: (r) => fx.bp(y(r, t).d1), cls: (r) => fx.dir(y(r, t).d1) }];
+    const s210 = (r) => (bad(y(r, '10y').y) || bad(y(r, '2y').y) ? null : Math.round((y(r, '10y').y - y(r, '2y').y) * 100));
+    fill($('gy-rows'), yl, [{ f: 'name', cls: 'l sym' }, ...col('2y'), ...col('5y'), ...col('10y'), { node: (r) => fx.bp(y(r, '10y').w1), cls: (r) => fx.dir(y(r, '10y').w1) }, ...col('30y'),
+      { node: (r) => sint(s210(r)), cls: (r) => (s210(r) < 0 ? 'dn' : '') }, { f: 'vs_us', fmt: sint }, { f: 'date', fmt: fx.date }], why);
+    $('gy-kpis').replaceChildren(...(x.inflation || []).map((i) => el('div', null, el('span', { textContent: i.name }), el('b', { textContent: py(i.value) + '%', title: 'as of ' + i.period }))));
+    $('gy-sub').textContent = yl.length ? 'Daily official curves · Narwhal' : '—';
+    $('gy-note').textContent = yl.length ? 'Closing curves from each central bank or treasury; the UK and Australia can run a week or more behind, and curve methods differ, so check As of before comparing. Breakevens and the 5Y5Y forward are the US inflation rates priced by nominal and inflation-linked Treasuries.' + saved : '';
+    // auctions
+    const au = x.auctions || {}, sec = (r) => (r.term || '') + ' ' + ({ tips: 'TIPS', frn: 'FRN', cmb: 'cash bill' }[r.type] || r.type || '') + (r.reopening ? ' (reopening)' : '');
+    const share = (v) => (bad(v) ? '—' : (+v).toFixed(0) + '%'), bn = (v) => (bad(v) ? '—' : (+v).toFixed(0));
+    fill($('aucu-rows'), au.upcoming, [{ f: 'date', fmt: fx.date, cls: 'l' }, { f: 'time', cls: 'l' }, { node: sec, cls: 'l sym' }, { f: 'size_bn', fmt: bn }], x.saved ? 'No auctions announced.' : why);
+    fill($('aucr-rows'), au.results, [{ f: 'date', fmt: fx.date, cls: 'l' }, { node: sec, cls: 'l sym' }, { f: 'size_bn', fmt: bn },
+      { f: 'rate', fmt: (v, r) => (bad(v) ? '—' : (+v).toFixed(3) + '%' + (r.rate_kind === 'yield' ? '' : ' ' + r.rate_kind)) }, { f: 'btc', fmt: (v) => (bad(v) ? '—' : (+v).toFixed(2)), cls: 'surp' },
+      { f: 'indirect', fmt: share }, { f: 'direct', fmt: share }, { f: 'dealer', fmt: share }], x.saved ? 'No results yet.' : why);
+    $('auc-sub').textContent = x.auctions ? 'TreasuryDirect · Narwhal' : '—';
+    $('auc-note').textContent = x.auctions ? 'Higher bid-to-cover and indirect share mean stronger demand; a high dealer share means weaker demand. Shares are of the accepted amount.' + saved : '';
+    // positioning
+    const cot = x.positions || [];
+    fill($('cot-rows'), cot, [{ f: 'name', cls: 'l sym' }, { f: 'net', fmt: sint, cls: (r) => fx.dir(r.net) + ' surp' }, { f: 'chg', fmt: sint, cls: (r) => fx.dir(r.chg) },
+      { f: 'pct_oi', fmt: fx.pct, cls: (r) => fx.dir(r.pct_oi) }, { f: 'long', fmt: int }, { f: 'short', fmt: int }, { f: 'oi', fmt: int }, { f: 'date', fmt: fx.date }], why);
+    $('cot-sub').textContent = cot.length ? 'Commitments of Traders · Narwhal' : '—';
+    $('cot-note').textContent = cot.length ? 'Contracts held by large speculators (non-commercial traders), futures only. Usually counted on Tuesday and published on Friday.' : '';
   }
 
   // ---------- crypto (live from CoinGecko, snapshot as fallback) ----------
