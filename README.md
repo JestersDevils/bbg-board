@@ -149,10 +149,11 @@ can't read Yahoo directly (no CORS), which is why futures and indices are live o
 - **NARWHAL_API_KEY** (narwhalapi.com, sent only to `api.narwhalapi.com`; free plan, $10 of credit a month). It feeds four windows:
   central bank rate odds (every build, at most every 3 hours), world government yields with US inflation expectations and Treasury
   auctions (twice a day), and CFTC futures positioning (weekly). It has no stock index futures, so ES and NQ still come from Yahoo.
-  Normal use is about $4 to $5 a month. `tools/narwhal.py` keeps it under the $10:
-  - Only the GitHub build calls Narwhal. The LAN server copies the result from the published site, so it needs no key.
-  - A running total stops at $9.00 a month, and no call is made when Narwhal reports less than $0.50 left.
-  - When the limit is reached, the windows keep their last data until the credit renews on the 1st. FEEDS shows the total.
+  Save the key as the GitHub secret for the website, in ⚙ SETTINGS → KEYS & LOGINS on the PC for the LAN server, or both.
+  `tools/narwhal.py` keeps the two together under the $10:
+  - The website stops at $5.00 a month and the PC at $4.50. Neither calls when Narwhal reports less than $0.50 left.
+  - The PC reuses anything the website fetched more recently and only calls for what is out of date.
+  - When a limit is reached, the windows keep their last data until the credit renews on the 1st. FEEDS shows each total.
 - **EULERPOOL_API_KEY** (eulerpool.com, sent only to `api.eulerpool.com`). It feeds the credit windows, three calls refreshed every 12 hours:
   - **Sovereign Credit:** G10 default spreads, ratings and country risk premiums from `/api/1/macro/country-risk`, which uses the Damodaran method and updates weekly.
   - **Corporate Credit:** corporate credit spread indices from `/api/1/macro/credit-spreads` (ICE BofA OAS and Moody's Baa/Aaa, via FRED), plus implied default probabilities by credit bucket from `/api/1/fixed-income/default-probabilities`.

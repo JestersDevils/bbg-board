@@ -33,7 +33,7 @@ const SNAP = path.join(ROOT, 'data', 'market.json');
 fs.mkdirSync(CACHE, { recursive: true });
 fs.mkdirSync(path.dirname(SNAP), { recursive: true });
 
-const SECRET_NAMES = ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY', 'ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY', 'BLS_CONTACT_EMAIL'];
+const SECRET_NAMES = ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY', 'NARWHAL_API_KEY', 'ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY', 'BLS_CONTACT_EMAIL'];
 const secret = (k) => (process.env[k] || '').trim();
 const secretValues = new Set();   // every value used since the start, replaced ones included, so none reaches the log
 const rememberSecrets = () => SECRET_NAMES.map(secret).filter((v) => v.length >= 6).forEach((v) => secretValues.add(v));
@@ -318,6 +318,7 @@ async function keysRoute(req, res) {
     changed.forEach((k) => { if (k in set) process.env[k] = set[k]; else delete process.env[k]; });
     loadFeedKeys();
     if (changed.some((k) => /^(FINNHUB|ALPACA)_/.test(k))) restartStreams();
+    if (set.NARWHAL_API_KEY) pull();   // only the snapshot build uses this key: fetch now rather than in up to 15 min
     log('keys updated from the dashboard:', changed.join(', '));
     send(res, 200, { ok: true, keys: keysSaved() });
   } finally { savingKeys = false; }
