@@ -65,7 +65,6 @@ jobs:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
           EULERPOOL_API_KEY: ${{ secrets.EULERPOOL_API_KEY }}
-          NARWHAL_API_KEY: ${{ secrets.NARWHAL_API_KEY }}      # free plan, $10 a month: tools/narwhal.py keeps the limit
           BLS_CONTACT_EMAIL: ${{ secrets.BLS_CONTACT_EMAIL }}
           MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json

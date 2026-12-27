@@ -639,7 +639,7 @@
   function renderNarwhal(m) {
     const x = (m.narwhal !== undefined ? m.narwhal : (state.extras || {}).narwhal) || {};
     const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'narwhal');
-    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null && /not set/.test(feed.detail) ? 'add the NARWHAL_API_KEY GitHub secret.' : feed.detail) : 'waiting for the next data build.');
+    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null ? 'save a Narwhal key in ⚙ SETTINGS → KEYS & LOGINS at http://localhost:8080/ on the PC that runs the local server.' : feed.detail) : 'waiting for the next data build.');
     const none = (n) => Array(n).fill(1);
     const p0 = (v) => (bad(v) ? '—' : (v * 100).toFixed(0) + '%');
     const int = (v) => (bad(v) ? '—' : Math.round(v).toLocaleString('en-US'));
@@ -861,7 +861,7 @@
 
   // Keys the LAN server uses. The page learns only whether each one is saved; typed values go to that server, never to storage.
   const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'],  ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
-    ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
+    ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['NARWHAL_API_KEY', 'Narwhal', 'rate odds, world yields, auctions, positioning'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
     ['ALPACA_API_SECRET_KEY', 'Alpaca secret key', 'real-time stock stream'], ['BLS_CONTACT_EMAIL', 'BLS contact email', 'release calendar']];
   const settingsErr = (msg) => { $('settings-err').textContent = msg || ''; $('settings-err').hidden = !msg; };
   function renderServerKeys(h) {

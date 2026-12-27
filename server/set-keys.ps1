@@ -10,6 +10,7 @@ $names = [ordered]@{
   'MASSIVE_API_KEY'       = 'Massive (settlements, funding, economy)'
   'ALPHAVANTAGE_API_KEY'  = 'Alpha Vantage (payrolls, retail sales, GDP)'
   'EULERPOOL_API_KEY'     = 'Eulerpool (credit windows)'
+  'NARWHAL_API_KEY'       = 'Narwhal (rate odds, world yields, auctions, positioning)'
   'ALPACA_API_KEY_ID'     = 'Alpaca key ID (real-time stock stream, stays on this PC)'
   'ALPACA_API_SECRET_KEY' = 'Alpaca secret key'
   'BLS_CONTACT_EMAIL'     = 'BLS contact email (release calendar)'

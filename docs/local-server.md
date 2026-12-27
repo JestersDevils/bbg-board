@@ -33,7 +33,7 @@ loaded (yes/no only), the stream state and the last snapshot build.
 | Forex Factory, FedWatch | snapshot only | 15 min (Forex Factory throttles), 10 min |
 | Treasury curve | snapshot only | 30 min |
 | Massive, Alpha Vantage, Eulerpool | snapshot only | 6 h, 24 h, 12 h (free-tier limits) |
-| Narwhal | a few GitHub builds a day | copied from the website every hour, so no key or credit is used here |
+| Narwhal | not available | odds every 2 h, the rest about twice a day; stops at $9.00 a month |
 | Snapshot (`tools/fetch_data.py`) | a few GitHub builds a day | every 15 min |
 | CoinGecko crypto table | each browser | one shared call, cached 2 min |
 | Stock stream | Finnhub, with a key typed in that browser | one shared connection: Alpaca (SIP, IEX if the plan has no SIP) for US stocks, Finnhub for FX |

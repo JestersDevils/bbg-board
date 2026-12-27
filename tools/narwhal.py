@@ -2,13 +2,13 @@
 Treasury auctions and CFTC futures positioning for market.json.
 
 The free plan gives $10 of credit a month, and most calls cost $0.002. The credit is kept by these rules:
-  * Only the GitHub build calls Narwhal. The LAN server and local builds copy the result from the published site, which
-    costs nothing, so there is one spender and one running total.
+  * Only the LAN server's build on the PC calls Narwhal, with the key saved there (KEYS & LOGINS or set-keys.bat). The
+    GitHub build has no key.
   * Each item has its own refresh time (JOBS below), kept in .cache/narwhal.json between builds.
   * A running total for the month stops at MONTH_CAP. It uses the cost Narwhal reports for each call, or the list price
     when a call gets no answer.
   * Narwhal also reports the balance left. No call is made that would take it below RESERVE, so anything else using
-    the same key, or a lost cache, is covered too.
+    the same account, or a lost cache, is covered too.
   * One build makes at most RUN_CALLS calls. Nothing is retried within a build.
 Free credit renews on the first day of each month (UTC). With no card on the account Narwhal answers 402 at zero.
 """
@@ -16,9 +16,9 @@ import datetime as dt, json, os, time, urllib.error, urllib.parse, urllib.reques
 from status import mark
 
 BASE = 'https://api.narwhalapi.com'
-SITE = 'https://jestersdevils.github.io/bbg-board/data/market.json'
 UA = 'Mozilla/5.0 (markets-monitor)'
-CREDIT, MONTH_CAP, RESERVE, PRICE = 10.0, 9.0, 0.50, 0.002      # US dollars
+MONTH_CAP, RESERVE, PRICE = 9.0, 0.50, 0.002                     # US dollars; the free credit is $10 a month
+POLICY_H = 2                                                     # hours between rate-odds calls
 RUN_CALLS, GAP = 60, 1.3                                         # free plan: 50 calls a minute
 RETRY_H = 6
 
@@ -152,7 +152,7 @@ def positions_due(item, now):
 def jobs(now):
     """(id, hours between refreshes, path, params, parser), most useful first in case the limit is reached."""
     ago = lambda d: (now - dt.timedelta(days=d)).date().isoformat()
-    out = [('policy:' + a, 3, f'/v1/predictions/policy-paths/{a}', {}, policy) for a, _ in BANKS]
+    out = [('policy:' + a, POLICY_H, f'/v1/predictions/policy-paths/{a}', {}, policy) for a, _ in BANKS]
     out += [('auctions:upcoming', 10, '/v1/economics/USA/treasury/auctions/upcoming', {}, auctions),
             ('auctions:results', 10, '/v1/economics/USA/treasury/auctions', {'limit': 40}, auctions)]
     out += [('curve:' + c, 10, f'/v1/economics/{c}/yield-curve/history', {'start': ago(21), 'end': ago(0), 'limit': 30}, curve) for c, _ in CURVES]
@@ -196,26 +196,18 @@ def assemble(items, ledger, now):
     out = {'policy': banks, 'yields': yl, 'inflation': [{'id': k, 'name': n, **data('inflation:' + k)} for k, n, _ in INFLATION if data('inflation:' + k)],
            'auctions': {'upcoming': sorted(up, key=lambda a: a['date']), 'results': sorted(res, key=lambda a: a['date'], reverse=True)},
            'positions': [{'id': c, 'name': n, **data('cot:' + c)} for c, n in MARKETS if data('cot:' + c)],
-           'budget': {'month': ledger['month'], 'spent': round(ledger['spent'], 3), 'calls': ledger['calls'], 'balance': ledger['balance'], 'cap': MONTH_CAP, 'credit': CREDIT}}
+           'budget': {'month': ledger['month'], 'spent': round(ledger['spent'], 3), 'calls': ledger['calls'], 'balance': ledger['balance'], 'cap': MONTH_CAP}}
     ats = [i['at'] for i in items.values() if i.get('at')]
     out['saved'] = dt.datetime.fromtimestamp(max(ats), dt.timezone.utc).isoformat() if ats else None
     return out if ats else None
 
-def budget_text(b): return f"${b['spent']:.2f} of ${b['credit']:.0f} used in {b['month']} ({b['calls']} calls)"
-
-def published():
-    with urllib.request.urlopen(urllib.request.Request(SITE, headers={'User-Agent': UA}), timeout=25) as r:
-        return json.loads(r.read().decode('utf-8')).get('narwhal')
+def budget_text(b): return f"${b['spent']:.2f} of the ${MONTH_CAP:.2f} limit used in {b['month']} ({b['calls']} calls)"
 
 def build(now, errors):
     """The narwhal block for market.json, or None. Never raises."""
     try:
-        if os.environ.get('GITHUB_ACTIONS') != 'true':             # the single spender is the GitHub build
-            import events
-            d, at = events.cached('narwhal_site', 1, published, errors, retry_hours=1)
-            mark('narwhal', bool(d) or None, ('from the website build · ' + budget_text(d['budget'])) if d else 'waiting for the website build', at)
-            return d
         key = os.environ.get('NARWHAL_API_KEY', '').strip()
+        if not key: mark('narwhal', None, 'needs a Narwhal key saved on the PC'); return None
         cache = os.environ.get('MM_CACHE_DIR', '.cache'); os.makedirs(cache, exist_ok=True)
         path, st = os.path.join(cache, 'narwhal.json'), {}
         try:
@@ -226,13 +218,11 @@ def build(now, errors):
             with open(path + '.tmp', 'w') as fh: json.dump(st, fh)
             os.replace(path + '.tmp', path)
         client = Client(key, ledger, now, save)
-        if not key: mark('narwhal', None, 'NARWHAL_API_KEY secret not set'); return assemble(items, ledger, now)
         errs = refresh(client, items, now); save()
-        out = assemble(items, ledger, now)
-        txt = budget_text(dict(ledger, credit=CREDIT))
+        txt = budget_text(ledger)
         print(f'narwhal: {client.n} calls in this build, {txt}, balance {ledger["balance"]}')
         errors.extend(f'narwhal {e}' for e in errs)
         mark('narwhal', not errs, txt + (' · ' + '; '.join(errs) if errs else ''), None if client.n else max([i.get('at') or 0 for i in items.values()] or [0]) or None)
-        return out
+        return assemble(items, ledger, now)
     except Exception as e:
         errors.append(f'narwhal: {type(e).__name__}: {str(e)[:120]}'); mark('narwhal', False, str(e)[:160]); return None
