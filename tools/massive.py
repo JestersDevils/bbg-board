@@ -1,4 +1,4 @@
-"""Massive (massive.com, formerly Polygon.io) data for the snapshot build. Key: GitHub secret MASSIVE_API_KEY, sent only to
+"""Massive (massive.com, formerly Polygon.io) data for the snapshot build. Key: environment variable MASSIVE_API_KEY (set by the local server), sent only to
 Massive's REST API and never written to the site or the log. Free (Basic) plan: about 5 calls a minute, end-of-day data.
 
 Used for:

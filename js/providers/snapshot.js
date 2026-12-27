@@ -14,10 +14,12 @@ window.MM_SNAPSHOT = {
     }));
     const ok = got.filter((g) => g.d).sort((a, b) => Date.parse(b.d.generated_at || 0) - Date.parse(a.d.generated_at || 0));
     if (ok.length) {
-      const best = ok[0].d, nw = ok.find((g) => g.d.narwhal);        // only the PC's build has Narwhal: keep it when the published copy is newer
+      // The PC's build uses its saved keys and the published one has none: prefer the PC's copy unless it is over an hour older.
+      const own = MM_API.proxyAvailable && got[0].d, age = own ? Date.parse(ok[0].d.generated_at) - Date.parse(own.generated_at) : NaN;
+      const best = age < 3600000 ? own : ok[0].d, nw = ok.find((g) => g.d.narwhal);        // only the PC's build has Narwhal: keep it when the published copy is newer
       if (nw && !best.narwhal) {
-        const own = (nw.d.feeds || []).filter((f) => f.id === 'narwhal');
-        best.narwhal = nw.d.narwhal; best.feeds = (best.feeds || []).filter((f) => f.id !== 'narwhal').concat(own);
+        const nf = (nw.d.feeds || []).filter((f) => f.id === 'narwhal');
+        best.narwhal = nw.d.narwhal; best.feeds = (best.feeds || []).filter((f) => f.id !== 'narwhal').concat(nf);
       }
       return best;
     }

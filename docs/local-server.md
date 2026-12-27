@@ -26,13 +26,13 @@ The app sees `proxy/health` and switches to the local server for `/data`, the qu
 FEEDS shows the jobs under "Local server (data refresh)". `http://<pc>:8080/proxy/health` shows which keys are
 loaded (yes/no only), the stream state and the last snapshot build.
 
-| Job | Website (GitHub builds) | Local |
+| Job | Website | Local |
 | --- | --- | --- |
 | Quotes (Yahoo) | snapshot only | every 10 s, 4 s shared cache |
-| Finnhub news / RSS | snapshot only | 2 min / 5 min (Google News throttles) |
+| Finnhub news / RSS | Finnhub: 10 min with a key saved in that browser; RSS: snapshot only | 2 min / 5 min (Google News throttles) |
 | Forex Factory, FedWatch | snapshot only | 15 min (Forex Factory throttles), 10 min |
 | Treasury curve | snapshot only | 30 min |
-| Massive, Alpha Vantage, Eulerpool | snapshot only | 6 h, 24 h, 12 h (free-tier limits) |
+| Massive, Alpha Vantage, Eulerpool | same intervals, with keys saved in that browser | 6 h, 24 h, 12 h (free-tier limits) |
 | Narwhal | not available | odds every 2 h, the rest about twice a day; stops at $9.00 a month |
 | Snapshot (`tools/fetch_data.py`) | a few GitHub builds a day | every 15 min |
 | CoinGecko crypto table | each browser | one shared call, cached 2 min |

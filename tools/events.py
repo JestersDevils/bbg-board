@@ -19,7 +19,7 @@ from status import mark
 UA = {'User-Agent': 'Mozilla/5.0 (markets-monitor; +https://github.com/JestersDevils/bbg-board)'}
 CACHE = os.environ.get('MM_CACHE_DIR', '.cache')
 AV_KEY = os.environ.get('ALPHAVANTAGE_API_KEY', '').strip()
-FH_KEY = os.environ.get('FINNHUB_API_KEY', '').strip()   # GitHub secret; never written to the site
+FH_KEY = os.environ.get('FINNHUB_API_KEY', '').strip()   # never written to the snapshot
 _av_calls = {'n': 0, 'last': 0.0}
 
 def _get(url, timeout=25):
@@ -185,7 +185,7 @@ def add_surprise(e):
 def massive_corporate(now, start, end, errors):
     """Massive /tmx/v1/corporate-events for the large caps (cached 6 h). None when there is no key or the plan lacks it."""
     import massive
-    if not massive.key(): mark('massive_events', None, 'MASSIVE_API_KEY secret not set'); return None
+    if not massive.key(): mark('massive_events', None, 'no key here: save one in SETTINGS → KEYS & LOGINS'); return None
     a, b = (now - pd.Timedelta(days=1)).date().isoformat(), (now + pd.Timedelta(days=8)).date().isoformat()
     n = len(errors)
     data, _ = cached('massive_events', 6, lambda: massive.corporate_events(a, b, LARGE), errors, retry_hours=24)
@@ -222,7 +222,7 @@ def build_calendar(now, errors):
         ern = [dict(r, estimate=(est.get((r['symbol'], r['date'])) or {}).get('estimate'), actual=(est.get((r['symbol'], r['date'])) or {}).get('actual'),
                     timing=r.get('timing') or (est.get((r['symbol'], r['date'])) or {}).get('timing')) for r in mx['earnings']]
         src = 'Massive (Wall Street Horizon)' + (' + Finnhub EPS' if est else '')
-    if not ern:
+    if not ern and AV_KEY:
         ern, _ = cached('av_earnings', 24, earnings, errors); src = 'Alpha Vantage'
     for r in (mx or {}).get('corporate') or []:
         events.append({'time': pd.Timestamp(r['date'] + 'T12:00:00', tz='America/New_York').isoformat(), 'country': 'USD',
@@ -247,7 +247,7 @@ def build_calendar(now, errors):
         seen.add(k); e['time'] = t.isoformat(); keep.append(e)
     keep.sort(key=lambda e: e['time'])
     return {'from': start.isoformat(), 'to': end.isoformat(), 'events': keep,
-            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the BLS release schedule and the Fed FOMC calendar. Actuals for released data: official series via Massive and Alpha Vantage (CPI, payrolls, unemployment, GDP); compared with the forecast. Earnings: Alpha Vantage, large caps. Holidays: NYSE.'}
+            'note': 'Economic events: Forex Factory calendar for the current week (with forecasts); later days from the BLS release schedule and the Fed FOMC calendar. Actuals for released data: official series via Massive and Alpha Vantage (CPI, payrolls, unemployment, GDP); compared with the forecast. Earnings: large caps, from Finnhub or Alpha Vantage. Holidays: NYSE.'}
 
 # ---------------- latest US data (Alpha Vantage) ----------------
 def av_indicators(skip=()):
@@ -297,13 +297,13 @@ def indicators():
             for i in items: i['src'] = 'Massive'
             mark('massive_econ', True, f'{len(items)} series')
         except Exception as e: mark('massive_econ', False, str(e)[:160]); print('massive economic data:', e)
-    else: mark('massive_econ', None, 'MASSIVE_API_KEY secret not set')
+    else: mark('massive_econ', None, 'no key here: save one in SETTINGS → KEYS & LOGINS')
     if AV_KEY:
         extra, failed = av_indicators({i['name'] for i in items})
         for i in extra: i['src'] = 'Alpha Vantage'
         items += extra
         mark('av_indicators', bool(extra) or not failed, f'{len(extra)} series' + ('; failed ' + '; '.join(failed) if failed else ''))
-    else: mark('av_indicators', None, 'ALPHAVANTAGE_API_KEY secret not set')
+    else: mark('av_indicators', None, 'no key here: save one in SETTINGS → KEYS & LOGINS')
     if not items: raise RuntimeError('no economic data (needs MASSIVE_API_KEY and/or ALPHAVANTAGE_API_KEY)')
     items.sort(key=lambda i: ORDER.index(i['name']) if i['name'] in ORDER else 99)
     return items
@@ -368,7 +368,7 @@ def build_news(errors):
     if FH_KEY:
         try: x = finnhub_news(); items += x; mark('finnhub_news', True, f'{len(x)} headlines')
         except Exception as e: failed.append(f'Finnhub ({str(e)[:60]})'); mark('finnhub_news', False, e)
-    else: mark('finnhub_news', None, 'FINNHUB_API_KEY secret not set')
+    else: mark('finnhub_news', None, 'no key here: save one in SETTINGS → KEYS & LOGINS')
     bad_rss = 0
     for name, url in RSS:
         try: items += rss(name, url)
@@ -413,20 +413,21 @@ def av_actuals(events, items, now):
                 break
 
 def build_all(now, errors):
+    import massive
     out = {'calendar': build_calendar(now, errors), 'news': build_news(errors)}
     ttl = 24
     try:
         old = json.load(open(os.path.join(CACHE, 'econ_indicators.json')))
         if old.get('saved') and _released_since(out['calendar']['events'], now, old['saved']): ttl = 0
     except Exception: pass
-    data, saved = cached('econ_indicators', ttl, indicators, errors)
+    if AV_KEY or massive.key(): data, saved = cached('econ_indicators', ttl, indicators, errors)
+    else: data, saved = None, None                      # the website's builds: the browser fetches these with its own keys
     av_actuals(out['calendar']['events'], data, now)
     out['indicators'] = {'items': data or [], 'saved': pd.Timestamp(saved, unit='s', tz='UTC').isoformat() if saved else None,
                          'source': ' + '.join(sorted({i.get('src') or 'Alpha Vantage' for i in data or []})) + ' economic data (BLS, BEA, Census, Federal Reserve)'}
     out['av'] = {'key_present': bool(AV_KEY), 'calls_this_run': _av_calls['n']}
-    import massive                                      # funding conditions + full economy windows
-    if massive.key():
+    if massive.key():                                   # funding conditions + full economy windows
         mx, saved = cached('massive_economy', 6, massive.economy, errors, retry_hours=2)
         out['massive_economy'] = dict(mx or {}, saved=pd.Timestamp(saved, unit='s', tz='UTC').isoformat() if saved else None) if mx else None
-    else: mark('massive_economy', None, 'MASSIVE_API_KEY secret not set'); out['massive_economy'] = None
+    else: mark('massive_economy', None, 'no key here: save one in SETTINGS → KEYS & LOGINS'); out['massive_economy'] = None
     return out

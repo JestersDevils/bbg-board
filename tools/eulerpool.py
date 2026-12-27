@@ -1,4 +1,4 @@
-"""Eulerpool (eulerpool.com) credit data for the CDS windows. Key: GitHub secret EULERPOOL_API_KEY, sent only to
+"""Eulerpool (eulerpool.com) credit data for the CDS windows. Key: environment variable EULERPOOL_API_KEY (set by the local server), sent only to
 api.eulerpool.com (as the `token` query parameter) and never written to the site or the log.
 
   * /api/1/macro/country-risk            -> sovereign default spreads, ratings, country risk premiums (updated weekly)

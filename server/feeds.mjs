@@ -1,5 +1,6 @@
-// The local server's data feeds (used by server/local.mjs): live quotes, and the jobs that keep the dashboard fresh
-// between snapshot builds.
+// The data feeds of the local server (server/local.mjs): live quotes, and the jobs that keep the dashboard fresh
+// between snapshot builds. The website loads this file too (js/webfeeds.js) and runs the jobs that need a key,
+// with the keys saved in that browser.
 //   quotes(symbols)       live quotes from Yahoo Finance: futures, indices, VIX, DXY, FX, commodities, yields, stocks
 //   runJobs(env, st, n)   runs up to n overdue data jobs, most overdue first, and stores their results in st:
 //      news            Finnhub market news + publisher RSS feeds                       every 10 min
@@ -9,6 +10,7 @@
 //      massive         Massive /fed/v1: funding conditions, economy, indicators        every 6 h
 //      av              Alpha Vantage: payrolls, retail sales, GDP                      daily
 //      eulerpool       Eulerpool: sovereign spreads, credit spreads, default probs     every 12 h
+//      earnings        Finnhub earnings calendar (website only: the PC's Python build has it)  every 6 h
 //   dataReport(st)        the sections and feed statuses the app reads
 //
 // env holds the keys (each optional: without it that job is skipped): FINNHUB_API_KEY, MASSIVE_API_KEY,
@@ -18,6 +20,8 @@
 const SNAPSHOT_URL = 'https://jestersdevils.github.io/bbg-board/data/market.json';
 const UA = 'Mozilla/5.0 (markets-monitor)';                // same identification the GitHub build uses
 const SECRETS = ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'];
+
+const WEB = typeof window !== 'undefined';
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
 const fnum = (v) => { if (v === null || v === undefined || v === '' || v === '.') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
@@ -29,7 +33,11 @@ const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 864e5)
 const mask = (s, env) => SECRETS.reduce((t, k) => (env[k] ? t.split(env[k]).join('***') : t), String(s));
 
 async function get(url, { text = false, headers = {}, timeout = 20000 } = {}) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: text ? '*/*' : 'application/json', ...headers }, signal: AbortSignal.timeout(timeout) });
+  let res;
+  if (WEB) {   // no extra headers (they need the provider's permission), and no page address sent along
+    try { res = await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(timeout) }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'no answer in time' : 'no readable answer from ' + new URL(url).host + ': offline, a wrong key, or it refuses calls from a web page'); }
+  } else res = await fetch(url, { headers: { 'User-Agent': UA, Accept: text ? '*/*' : 'application/json', ...headers }, signal: AbortSignal.timeout(timeout) });
   if (!res.ok) {
     const b = (await res.text().catch(() => '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
     throw new Error(`HTTP ${res.status}${b ? ' ' + b : ''}`);
@@ -256,7 +264,7 @@ async function massiveGet(env, path, params) {
       const j = await get(`${host}${path}?${qs}`, { timeout: 25000 });
       if (!['OK', 'DELAYED', undefined].includes(j.status)) throw new Error(`${path}: ${j.message || j.error || j.status}`);
       return j.results || [];
-    } catch (e) { last = e; if (/^HTTP|^\//.test(e.message)) break; }   // the API answered: don't try the other host
+    } catch (e) { last = e; if (WEB || /^HTTP|^\//.test(e.message)) break; }   // the API answered: don't try the other host
   }
   throw last;
 }
@@ -386,7 +394,7 @@ async function massiveEconomy(env, st) {   // 5 calls: within the free plan's 5 
 // ================================================================================================
 // Alpha Vantage: the indicators Massive doesn't have (payrolls, retail sales, GDP)
 // ================================================================================================
-async function alphaVantage(env, st) {
+async function alphaVantage(env, st, save) {
   let calls = 0;
   const av = async (params) => {
     if (calls++) await sleep(15000);          // the free key refuses calls sent back to back (and allows 5 a minute)
@@ -397,18 +405,24 @@ async function alphaVantage(env, st) {
     if (!d.length) throw new Error(params.function + ': empty');
     return d;
   };
+  // Each series is stored as it arrives, and one fetched in the last 20 h isn't asked for again: a page closed halfway, or a
+  // retry after one failure, spends only the calls still needed.
+  const old = ((st.data.av || {}).items || []).slice(), have = (n) => old.some((o) => o.name === n && Date.now() - (o.at || 0) < 20 * 3600000);
   const items = [], failed = [];
-  const add = (name, value, unit, date, prev, note) => items.push({ name, value: r(value), unit, date, prev: prev == null ? null : r(prev), note, src: 'Alpha Vantage' });
+  const add = (name, value, unit, date, prev, note) => {
+    items.push({ name, value: r(value), unit, date, prev: prev == null ? null : r(prev), note, src: 'Alpha Vantage', at: Date.now() });
+    st.data.av = { at: Date.now(), items: [...items, ...old.filter((o) => !items.some((i) => i.name === o.name))] };
+    save();
+  };
   for (const [name, fn] of [
     ['Nonfarm payrolls (change)', async () => { const d = await av({ function: 'NONFARM_PAYROLL' }); if (d.length > 2) add('Nonfarm payrolls (change)', d[0][1] - d[1][1], 'K', d[0][0], d[1][1] - d[2][1], 'BLS, thousands'); }],
     ['Retail sales (MoM)', async () => { const d = await av({ function: 'RETAIL_SALES' }); if (d.length > 2) add('Retail sales (MoM)', (d[0][1] / d[1][1] - 1) * 100, '%', d[0][0], (d[1][1] / d[2][1] - 1) * 100, 'Census'); }],
     ['Real GDP (QoQ, annualized)', async () => { const d = await av({ function: 'REAL_GDP', interval: 'quarterly' }); if (d.length > 2) add('Real GDP (QoQ, annualized)', ((d[0][1] / d[1][1]) ** 4 - 1) * 100, '%', d[0][0], ((d[1][1] / d[2][1]) ** 4 - 1) * 100, 'BEA'); }],
   ]) {
+    if (have(name)) { items.push(old.find((o) => o.name === name)); continue; }
     try { await fn(); } catch (e) { failed.push(`${name}: ${e.message.slice(0, 80)}`); if (/rate limit|requests per day|premium/i.test(e.message)) break; }
   }
   if (!items.length) throw new Error(failed.join('; ') || 'no data');
-  const old = (st.data.av || {}).items || [];
-  st.data.av = { at: Date.now(), items: [...items, ...old.filter((o) => !items.some((i) => i.name === o.name))] };
   return `${items.length} series` + (failed.length ? '; failed ' + failed.join('; ') : '');
 }
 
@@ -553,6 +567,29 @@ async function eulerpool(env, st) {
 }
 
 // ================================================================================================
+// Finnhub earnings calendar for the large caps (port of tools/events.py), as calendar events
+// ================================================================================================
+const LARGE = new Set(('AAPL MSFT NVDA AMZN GOOGL GOOG META AVGO TSLA BRK.B JPM V MA LLY UNH XOM JNJ WMT PG HD COST ORCL NFLX CRM AMD ADBE PEP KO MRK ABBV BAC WFC GS MS C ' +
+  'CVX CSCO INTC QCOM TXN IBM MU AMAT LRCX NKE MCD DIS SBUX BA CAT DE GE HON UPS FDX LMT RTX T VZ TMUS PFE TMO ABT MDT AXP BLK SCHW PYPL UBER ' +
+  'ADI PANW SNOW PLTR NOW INTU ISRG AMGN GILD BKNG LOW TGT CMG F GM').split(' '));
+function etIso(ymd, hm) {   // New York wall-clock time -> UTC
+  const utc = Date.parse(`${ymd}T${hm}:00Z`), p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23',
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(utc)).map((x) => [x.type, +x.value]));
+  return new Date(2 * utc - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute)).toISOString();
+}
+async function finnhubEarnings(env, st) {
+  const today = etDate(), j = await get(`https://finnhub.io/api/v1/calendar/earnings?from=${addDays(today, -1)}&to=${addDays(today, 8)}&token=` + encodeURIComponent(env.FINNHUB_API_KEY));
+  if (!j || !Array.isArray(j.earningsCalendar)) throw new Error((j && j.error) || 'unexpected reply');
+  const eps = (v) => (fnum(v) == null ? null : fnum(v).toFixed(2));
+  const events = j.earningsCalendar.filter((x) => LARGE.has(x.symbol) && /^\d{4}-\d\d-\d\d$/.test(x.date || '')).map((x) => ({
+    time: etIso(x.date, { bmo: '08:00', amc: '16:05' }[x.hour] || '12:00'), country: 'USD',
+    title: `${x.symbol} earnings` + (eps(x.epsEstimate) == null ? '' : ` (est. EPS ${eps(x.epsEstimate)})`), impact: 'Earnings', kind: 'earnings', source: 'Finnhub', symbol: x.symbol,
+    forecast: eps(x.epsEstimate), actual: eps(x.epsActual), all_day: !['bmo', 'amc'].includes(x.hour) }));
+  st.data.earnings = { at: Date.now(), data: events };
+  return `${events.length} large-cap dates`;
+}
+
+// ================================================================================================
 // Scheduler: most overdue job first
 // ================================================================================================
 const TASKS = [  // minutes between runs, minutes before a retry after a failure, the secret it needs, the feed row it reports as
@@ -565,20 +602,25 @@ const TASKS = [  // minutes between runs, minutes before a retry after a failure
   { id: 'massive', every: 360, retry: 60, need: 'MASSIVE_API_KEY', run: massiveEconomy, feed: ['massive_economy', 'Massive funding conditions + economy'] },
   { id: 'av', every: 1440, retry: 360, need: 'ALPHAVANTAGE_API_KEY', run: alphaVantage, feed: ['av_indicators', 'Alpha Vantage economic data'] },
   { id: 'eulerpool', every: 720, retry: 180, need: 'EULERPOOL_API_KEY', run: eulerpool, feed: ['eulerpool', 'Eulerpool credit (sovereign spreads, credit spreads, default probabilities)'] },
+  { id: 'earnings', every: 360, retry: 60, need: 'FINNHUB_API_KEY', web: true, run: finnhubEarnings, feed: ['fh_earnings', 'Finnhub earnings'] },
 ];
+const STORE = { fh: 'finnhub' };   // where a job keeps its result in st.data, when that isn't the job's id
 
 // Optional EVERY_<ID> variables (minutes, e.g. EVERY_FH=2) shorten a job's interval; the local server (server/local.mjs) uses them.
 const every = (t, env) => Math.max(1, Number(env['EVERY_' + t.id.toUpperCase()]) || t.every);
 
-export async function runJobs(env, st, n) {
+// The website passes { web: true, save }: only the jobs that need a key (the builds supply the rest), and each job is booked and
+// saved before its first call, so reloading the page can't repeat it straight away.
+export async function runJobs(env, st, n, { web = false, save = () => {} } = {}) {
   st.data = st.data || {}; st.status = st.status || {}; st.due = st.due || {}; st.hist = st.hist || {};
-  const now = Date.now();
-  for (const t of TASKS) if (t.need && !env[t.need]) st.status[t.id] = { ok: null, detail: `${t.need} not saved: add it in SETTINGS → KEYS & LOGINS on the PC, or run set-keys.bat`, at: now };
-  for (const t of TASKS) if (st.due[t.id] && st.status[t.id] && st.status[t.id].ok) st.due[t.id] = Math.min(st.due[t.id], st.status[t.id].at + every(t, env) * 60000);
-  const due = TASKS.filter((t) => (!t.need || env[t.need]) && (st.due[t.id] || 0) <= now).sort((a, b) => (st.due[a.id] || 0) - (st.due[b.id] || 0));
+  const now = Date.now(), tasks = TASKS.filter((t) => (web ? t.need : !t.web));
+  for (const t of tasks) if (t.need && !env[t.need]) st.status[t.id] = { ok: null, detail: web ? 'no key saved in this browser: add it in ⚙ SETTINGS → KEYS & LOGINS' : `${t.need} not saved: add it in SETTINGS → KEYS & LOGINS on the PC, or run set-keys.bat`, at: now };
+  for (const t of tasks) if (st.due[t.id] && st.status[t.id] && st.status[t.id].ok) st.due[t.id] = Math.min(st.due[t.id], st.status[t.id].at + every(t, env) * 60000);
+  const due = tasks.filter((t) => (!t.need || env[t.need]) && (st.due[t.id] || 0) <= now).sort((a, b) => (st.due[a.id] || 0) - (st.due[b.id] || 0));
   for (const t of due.slice(0, n)) {
+    if (web) { st.due[t.id] = now + Math.min(t.retry, 10) * 60000; save(); }
     try {
-      const detail = await t.run(env, st);
+      const detail = await t.run(env, st, save);
       st.status[t.id] = { ok: true, detail: mask(detail, env).slice(0, 240), at: Date.now() };
       st.due[t.id] = now + every(t, env) * 60000;
     } catch (e) {
@@ -589,7 +631,17 @@ export async function runJobs(env, st, n) {
   return due.slice(0, n).map((t) => t.id);
 }
 
-export function dataReport(st) {
+// After keys were changed or removed: run their jobs now, and drop what a removed key had fetched.
+export function keysChanged(st, changed, removed) {
+  for (const t of TASKS) {
+    if (![...changed, ...removed].includes(t.need)) continue;
+    if (st.due) delete st.due[t.id];
+    if (st.status) delete st.status[t.id];
+    if (st.data && removed.includes(t.need)) delete st.data[STORE[t.id] || t.id];
+  }
+}
+
+export function dataReport(st, group = 'Local server') {
   const data = st.data || {}, status = st.status || {}, sec = {};
   const put = (k, x) => { if (x) sec[k] = { at: iso(x.at), data: x.data }; };
   put('news', newsSection({ data }));
@@ -598,6 +650,7 @@ export function dataReport(st) {
   put('massive_economy', data.massive && { at: data.massive.at, data: { ...data.massive.data, saved: iso(data.massive.at) } });
   put('indicators', indicatorSection({ data }));
   put('cds', data.eulerpool);
+  put('earnings', data.earnings);
   if (data.ff) sec.ff = { at: iso(data.ff.at), data: data.ff.events };
   const feeds = [], seen = {};
   for (const t of TASKS) {
@@ -607,10 +660,10 @@ export function dataReport(st) {
       const f = seen[id]; f.ok = !!(f.ok || s.ok);   // working if either half delivered (failures are listed in detail)
       f.detail += ' | ' + s.detail; f.at = iso(Math.max(Date.parse(f.at), s.at)); continue;
     }
-    feeds.push((seen[id] = { group: 'Local server', id, name, ok: s.ok, detail: s.detail, at: iso(s.at) }));
+    feeds.push((seen[id] = { group, id, name, ok: s.ok, detail: s.detail, at: iso(s.at) }));
   }
-  if (data.massive) feeds.push({ group: 'Local server', id: 'massive_econ', name: 'Massive economic data', ok: true, detail: `${data.massive.items.length} series`, at: iso(data.massive.at) });
-  return { generated_at: new Date().toISOString(), source: 'Local server', sections: sec, feeds,
+  if (data.massive) feeds.push({ group, id: 'massive_econ', name: 'Massive economic data', ok: true, detail: `${data.massive.items.length} series`, at: iso(data.massive.at) });
+  return { generated_at: new Date().toISOString(), source: group, sections: sec, feeds,
     next_due: Object.fromEntries(Object.entries(st.due || {}).map(([k, v]) => [k, iso(v)])) };
 }
 
