@@ -156,6 +156,22 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-panel.resizing { outline:1px dashed var(--bb-amber); user-select:none; }
 .bb-panel.sized .bb-scroll { max-height:none; }
 
+/* settings tabs */
+.bb-tabs { display:flex; border-bottom:1px solid #ffa028; }
+dialog .bb-tabs button { flex:1; border:0; border-right:1px solid #ffa028; padding:6px 10px; }
+dialog .bb-tabs button:last-child { border-right:0; }
+dialog .bb-tabs button[aria-selected="true"] { background:#3a2a10; color:#ffa028; font-weight:700; }
+#form-body, .bb-pane, .bb-pane .bb-new, .bb-pane label { grid-template-columns:minmax(0,1fr); }
+.bb-pane { display:grid; gap:8px; min-width:0; } .bb-pane select { width:100%; } .bb-pane[hidden] { display:none; }
+.bb-pane .bb-new { display:grid; gap:8px; min-width:0; } .bb-pane .bb-note, .bb-form-err { margin:0; }
+.bb-pane a { color:#ffa028; }
+.bb-keys { display:grid; gap:8px; }
+.bb-key { display:grid; grid-template-columns:1fr auto; gap:3px 8px; align-items:center; color:#8a8a8a; }
+.bb-key b { color:#ffa028; font-weight:400; } .bb-key input:not([type=checkbox]) { min-width:0; } .bb-key input:disabled { opacity:.4; }
+.bb-key > input:last-child { grid-column:1 / -1; }
+.bb-key-st { justify-self:end; } .bb-key-st.on { color:#33d17a; }
+.bb-form-err { color:#ff6b6b; }
+
 /* ===================== MODERN LOOK (html.theme-modern) ===================== */
 .theme-modern, .theme-modern body { background:#0b0f17; }
 .theme-modern .bb { --bb-bg:#0b0f17; --bb-panel:#121826; --bb-line:rgba(148,163,184,.14); --bb-amber:#8ab4ff; --bb-fg:#e6eaf2; --bb-dim:#8b95a7;
@@ -222,3 +238,7 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb .bb-tick.flash-up { animation:flashUp 1.2s ease-out; } .bb .bb-tick.flash-dn { animation:flashDn 1.2s ease-out; }
 .theme-modern .bb .bb-tick.flash-up { animation:flashUpM 3s ease-out; } .theme-modern .bb .bb-tick.flash-dn { animation:flashDnM 3s ease-out; }
 @media (prefers-reduced-motion: reduce) { .bb .bb-tick.flash-up, .bb .bb-tick.flash-dn { animation:none; } }
+.theme-modern .bb-tabs { border-bottom:1px solid var(--bb-line, rgba(148,163,184,.14)); padding:0 10px; gap:4px; }
+.theme-modern dialog .bb-tabs button { flex:none; background:transparent; border:0; border-bottom:2px solid transparent; border-radius:0; color:#8b95a7; padding:9px 10px; }
+.theme-modern dialog .bb-tabs button[aria-selected="true"] { color:#e6eaf2; border-bottom-color:#8ab4ff; background:transparent; }
+.theme-modern .bb-key b, .theme-modern .bb-pane a { color:#c7d7ff; }

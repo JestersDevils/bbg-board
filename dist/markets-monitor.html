@@ -7,9 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>US Markets Monitor</title>
-
-<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmYTAyOCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxwb2x5bGluZSBwb2ludHM9IjgwLDM2MCAxNzAsMjgwIDI0MCwzMjAgMzMwLDE5MCA0MzAsMTQwIiBmaWxsPSJub25lIiBzdHJva2U9IiMzZmUzNmIiIHN0cm9rZS13aWR0aD0iMjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjx0ZXh0IHg9IjgwIiB5PSI0NTAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtd2VpZ2h0PSI3MDAiIGZvbnQtc2l6ZT0iNjQiIGZpbGw9IiNmZmEwMjgiPk1LVFM8L3RleHQ+PC9zdmc+DQo=" type="image/svg+xml">
-
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0iIzAwMCIvPjxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmYTAyOCIgc3Ryb2tlLXdpZHRoPSIxNiIvPjxwb2x5bGluZSBwb2ludHM9IjgwLDM2MCAxNzAsMjgwIDI0MCwzMjAgMzMwLDE5MCA0MzAsMTQwIiBmaWxsPSJub25lIiBzdHJva2U9IiMzZmUzNmIiIHN0cm9rZS13aWR0aD0iMjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjx0ZXh0IHg9IjgwIiB5PSI0NTAiIGZvbnQtZmFtaWx5PSJtb25vc3BhY2UiIGZvbnQtd2VpZ2h0PSI3MDAiIGZvbnQtc2l6ZT0iNjQiIGZpbGw9IiNmZmEwMjgiPk1LVFM8L3RleHQ+PC9zdmc+Cg==" type="image/svg+xml">
 <style>
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #000; }
@@ -169,6 +167,22 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb-panel.resizing { outline:1px dashed var(--bb-amber); user-select:none; }
 .bb-panel.sized .bb-scroll { max-height:none; }
 
+/* settings tabs */
+.bb-tabs { display:flex; border-bottom:1px solid #ffa028; }
+dialog .bb-tabs button { flex:1; border:0; border-right:1px solid #ffa028; padding:6px 10px; }
+dialog .bb-tabs button:last-child { border-right:0; }
+dialog .bb-tabs button[aria-selected="true"] { background:#3a2a10; color:#ffa028; font-weight:700; }
+#form-body, .bb-pane, .bb-pane .bb-new, .bb-pane label { grid-template-columns:minmax(0,1fr); }
+.bb-pane { display:grid; gap:8px; min-width:0; } .bb-pane select { width:100%; } .bb-pane[hidden] { display:none; }
+.bb-pane .bb-new { display:grid; gap:8px; min-width:0; } .bb-pane .bb-note, .bb-form-err { margin:0; }
+.bb-pane a { color:#ffa028; }
+.bb-keys { display:grid; gap:8px; }
+.bb-key { display:grid; grid-template-columns:1fr auto; gap:3px 8px; align-items:center; color:#8a8a8a; }
+.bb-key b { color:#ffa028; font-weight:400; } .bb-key input:not([type=checkbox]) { min-width:0; } .bb-key input:disabled { opacity:.4; }
+.bb-key > input:last-child { grid-column:1 / -1; }
+.bb-key-st { justify-self:end; } .bb-key-st.on { color:#33d17a; }
+.bb-form-err { color:#ff6b6b; }
+
 /* ===================== MODERN LOOK (html.theme-modern) ===================== */
 .theme-modern, .theme-modern body { background:#0b0f17; }
 .theme-modern .bb { --bb-bg:#0b0f17; --bb-panel:#121826; --bb-line:rgba(148,163,184,.14); --bb-amber:#8ab4ff; --bb-fg:#e6eaf2; --bb-dim:#8b95a7;
@@ -235,6 +249,10 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 .bb .bb-tick.flash-up { animation:flashUp 1.2s ease-out; } .bb .bb-tick.flash-dn { animation:flashDn 1.2s ease-out; }
 .theme-modern .bb .bb-tick.flash-up { animation:flashUpM 3s ease-out; } .theme-modern .bb .bb-tick.flash-dn { animation:flashDnM 3s ease-out; }
 @media (prefers-reduced-motion: reduce) { .bb .bb-tick.flash-up, .bb .bb-tick.flash-dn { animation:none; } }
+.theme-modern .bb-tabs { border-bottom:1px solid var(--bb-line, rgba(148,163,184,.14)); padding:0 10px; gap:4px; }
+.theme-modern dialog .bb-tabs button { flex:none; background:transparent; border:0; border-bottom:2px solid transparent; border-radius:0; color:#8b95a7; padding:9px 10px; }
+.theme-modern dialog .bb-tabs button[aria-selected="true"] { color:#e6eaf2; border-bottom-color:#8ab4ff; background:transparent; }
+.theme-modern .bb-key b, .theme-modern .bb-pane a { color:#c7d7ff; }
 </style>
 <script>try { if (localStorage.getItem('mm.theme') === 'modern') document.documentElement.classList.add('theme-modern'); } catch (e) { /* storage blocked */ }</script>
 </head>
@@ -422,21 +440,37 @@ body.bb-dragging, body.bb-dragging * { cursor:grabbing !important; user-select:n
 <dialog id="settings">
   <form method="dialog" id="settings-form">
     <h2 class="bb-h"><span>SETTINGS</span></h2>
+    <div class="bb-tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" id="tab-general" aria-controls="pane-general" aria-selected="true">SETTINGS</button>
+      <button type="button" role="tab" id="tab-keys" aria-controls="pane-keys" aria-selected="false" tabindex="-1">KEYS &amp; LOGINS</button>
+    </div>
     <div class="bb-form" id="form-body">
+      <div class="bb-pane" role="tabpanel" id="pane-general" aria-labelledby="tab-general">
       <label>Auto-refresh<select name="refreshMode"><option value="market">Market schedule: every 5 min Sun 5pm–Fri 5pm ET, every 30 min otherwise (default)</option><option value="fixed">Fixed interval (below)</option><option value="off">Off</option></select></label>
       <label>Fixed interval (seconds)<input name="refreshSec" type="number" min="15" step="5" list="refresh-presets" inputmode="numeric"></label>
       <datalist id="refresh-presets"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option></datalist>
       <div class="bb-presets" id="refresh-buttons"><button type="button" data-s="60">1m</button><button type="button" data-s="120">2m</button><button type="button" data-s="300">5m</button><button type="button" data-s="600">10m</button><button type="button" data-s="1800">30m</button></div>
       <fieldset class="bb-new"><legend>Live streaming (prices update as they arrive)</legend>
       <label class="bb-check"><input type="checkbox" name="liveOn"> Stream live prices</label>
-      <label>Finnhub API key — optional: the built-in Worker streams Finnhub with its own secret key<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
       <label>Live quote proxy URL — futures, indices, VIX, DXY, commodities, yields<input name="liveProxy" autocomplete="off" spellcheck="false" placeholder="optional: built-in Worker (bbg-live) is used by default"></label>
       <label>Proxy poll every (seconds)<input name="livePollSec" type="number" min="5" step="1" inputmode="numeric" placeholder="15"></label>
-      <p class="bb-note">Everything works with no setup: crypto streams from Coinbase, and the built-in Cloudflare Worker (bbg-live) relays the Finnhub stock stream using its own secret key and polls Yahoo for futures, indices, VIX, FX, commodities and yields. The key never reaches this browser. Fill these in only to override the Worker; anything you type stays in this browser.</p>
+      <p class="bb-note">Leave the proxy fields empty to use the local server when the app runs from it, or the built-in relay otherwise. Fill them in only to override that.</p>
       </fieldset>
+      </div>
+      <div class="bb-pane" role="tabpanel" id="pane-keys" aria-labelledby="tab-keys" hidden>
+      <fieldset class="bb-new"><legend>Data provider keys (local server)</legend>
+      <p class="bb-note" id="sk-note"></p>
+      <div class="bb-keys" id="sk-rows"></div>
+      </fieldset>
+      <fieldset class="bb-new"><legend>This browser only</legend>
       <label>GitHub token for instant data pulls (optional)<input name="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
-      <p class="bb-note">With a token, ⟳ REFRESH asks GitHub to build a brand-new snapshot right away and shows it when ready (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is stored only in this browser and sent only to api.github.com. Without a token, REFRESH reloads the newest published snapshot (rebuilt every 5 min on weekdays) and live crypto prices. When the app runs from the bundled local server, REFRESH pulls fresh data on your computer instead.</p>
-      <div class="bb-form-actions"><button value="cancel" formnovalidate>CANCEL</button><button value="save" class="primary">SAVE</button></div>
+      <p class="bb-note">Lets ⟳ REFRESH start a new GitHub data build (about 2–4 min). Use a fine-grained token limited to the bbg-board repository with <b>Actions: Read and write</b>. It is sent only to api.github.com. Not needed on the local server.</p>
+      <label>Finnhub key for this browser's own stock stream (optional)<input name="finnhubKey" type="password" autocomplete="off" spellcheck="false"></label>
+      <p class="bb-note">Leave empty when a server relays the stream: a free Finnhub key allows one connection at a time. These two are stored in this browser.</p>
+      </fieldset>
+      </div>
+      <p class="bb-note bb-form-err" id="settings-err" role="alert" hidden></p>
+      <div class="bb-form-actions"><button type="button" id="settings-cancel">CANCEL</button><button value="save" class="primary" id="settings-save">SAVE</button></div>
     </div>
   </form>
 </dialog>
@@ -502,7 +536,17 @@ window.MM_API = (() => {
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
-  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; },
+  // The LAN server's saved keys, names and yes/no only: { keys: { NAME: true }, keys_editable }. Null without that server.
+  async function serverKeys() {
+    if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) return null;
+    try { const r = await fetch('proxy/health', { cache: 'no-store' }), j = r.ok ? await r.json() : null; return j && j.keys ? j : null; } catch (e) { return null; }
+  }
+  async function saveServerKeys(change) {
+    const r = await fetch('proxy/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.message || 'HTTP ' + r.status);
+  }
+  return { settings, save, detectProxy, serverKeys, saveServerKeys, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; },
     get proxyCanData() { return proxyCanData; }, get proxyCanStream() { return proxyCanStream; } };   // data/stream: the LAN server (server/local.mjs)
 })();
 </script>
@@ -1438,7 +1482,7 @@ window.MM_LIVE = (() => {
     if (auto && dataAgeMin() < staleAfterMin()) return;
     if (!s.ghToken) {
       if (!auto && dataAgeMin() >= staleAfterMin()) {
-        pullMsg(`This is the newest data published (${Math.round(dataAgeMin())} min old): GitHub started its scheduled update late. Add a GitHub token in ⚙ SETTINGS so REFRESH can pull new data immediately.`, true);
+        pullMsg(`This is the newest data published (${Math.round(dataAgeMin())} min old): GitHub started its scheduled update late. Add a GitHub token in ⚙ SETTINGS → KEYS & LOGINS so REFRESH can pull new data immediately.`, true);
         setTimeout(() => pullMsg(''), 15000);
       }
       return;
@@ -1737,13 +1781,74 @@ window.MM_LIVE = (() => {
   // ---------- settings ----------
   const dlg = $('settings'), form = $('settings-form'), FIELDS = ['refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec'];
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
+  // Two tabs in one form: SAVE saves both, and nothing typed is lost when switching.
+  const TABS = ['general', 'keys'];
+  function showTab(name, focus) {
+    TABS.forEach((t) => {
+      const b = $('tab-' + t), on = t === name;
+      b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('pane-' + t).hidden = !on;
+      if (on && focus) b.focus();
+    });
+  }
+  TABS.forEach((t, i) => {
+    $('tab-' + t).addEventListener('click', () => showTab(t));
+    $('tab-' + t).addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); showTab(TABS[1 - i], true); } });
+  });
+  form.addEventListener('invalid', (e) => { const p = e.target.closest('.bb-pane'); if (p) showTab(p.id.slice(5)); }, true);   // show the tab with the field to fix
+
+  // Keys the LAN server uses. The page learns only whether each one is saved; typed values go to that server, never to storage.
+  const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'], ['ITICK_API_KEY', 'iTick', 'futures quotes'],
+    ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
+    ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
+    ['ALPACA_API_SECRET_KEY', 'Alpaca secret key', 'real-time stock stream'], ['BLS_CONTACT_EMAIL', 'BLS contact email', 'release calendar']];
+  const settingsErr = (msg) => { $('settings-err').textContent = msg || ''; $('settings-err').hidden = !msg; };
+  function renderServerKeys(h) {
+    const note = $('sk-note'), rows = $('sk-rows'), edit = !!(h && h.keys_editable);
+    rows.replaceChildren();
+    if (!h) {
+      note.replaceChildren('Provider keys can\'t be typed into this copy of the dashboard, because it has no private place to keep them. Open it from the local server on your PC (start-lan-server.bat) to update them here. The keys for the GitHub builds are changed in ',
+        el('a', { href: 'https://github.com/' + C.github.repo + '/settings/secrets/actions', target: '_blank', rel: 'noopener', textContent: 'the repository\'s secrets' }), '.');
+      return;
+    }
+    note.textContent = edit ? 'Saved encrypted on this PC and used right away. Saved keys are never shown. Leave a field empty to keep what is saved. The GitHub builds have their own copies.'
+      : 'Keys can be changed only on the PC that runs the server, at http://localhost:' + (location.port || 80) + '/. This device shows which ones are saved.';
+    SERVER_KEYS.forEach(([k, name, use]) => {
+      const saved = !!h.keys[k], label = el('span', null, el('b', { textContent: name }), ' ' + use), state = el('span', { className: 'bb-key-st' + (saved ? ' on' : ''), textContent: saved ? '● saved' : '○ not set' });
+      if (!edit) { rows.append(el('div', { className: 'bb-key' }, label, state)); return; }
+      const input = el('input', { type: k === 'BLS_CONTACT_EMAIL' ? 'text' : 'password', autocomplete: 'new-password', spellcheck: false, placeholder: saved ? 'type a new one to replace it' : '' });
+      input.dataset.key = k; input.setAttribute('aria-label', name);
+      const row = el('div', { className: 'bb-key' }, label, state, input);
+      if (saved) {
+        const rm = el('input', { type: 'checkbox' }); rm.dataset.remove = k;
+        rm.addEventListener('change', () => { input.disabled = rm.checked; if (rm.checked) input.value = ''; });
+        row.append(el('label', { className: 'bb-check' }, rm, ' Remove'));
+      }
+      rows.append(row);
+    });
+  }
+  let settingsOpen = 0;
   function openSettings() {
-    const s = API.settings();
+    const s = API.settings(), n = ++settingsOpen;
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
     form.elements.liveOn.checked = !s.liveOff;
+    settingsErr(''); showTab('general');
+    $('sk-rows').replaceChildren(); $('sk-note').textContent = 'Checking the local server…';
+    API.serverKeys().then((h) => { if (n === settingsOpen && dlg.open) renderServerKeys(h); });
     if (!dlg.open) dlg.showModal();
   }
+  $('settings-cancel').addEventListener('click', () => dlg.close('cancel'));
+  form.addEventListener('submit', async (e) => {
+    const change = { set: {}, remove: [...form.querySelectorAll('input[data-remove]:checked')].map((x) => x.dataset.remove) };
+    form.querySelectorAll('input[data-key]').forEach((x) => { const v = x.value.trim(); if (v) change.set[x.dataset.key] = v; });
+    if (!change.remove.length && !Object.keys(change.set).length) return;   // no server key touched: the form closes itself
+    e.preventDefault();
+    settingsErr(''); $('settings-save').disabled = true;
+    try { await API.saveServerKeys(change); await API.detectProxy(); dlg.close('save'); }
+    catch (err) { showTab('keys'); settingsErr('Keys not saved: ' + err.message); }
+    finally { $('settings-save').disabled = false; }
+  });
   dlg.addEventListener('close', () => {
+    settingsOpen++; $('sk-rows').replaceChildren();   // typed keys don't stay in the page
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });

@@ -506,7 +506,7 @@
     if (auto && dataAgeMin() < staleAfterMin()) return;
     if (!s.ghToken) {
       if (!auto && dataAgeMin() >= staleAfterMin()) {
-        pullMsg(`This is the newest data published (${Math.round(dataAgeMin())} min old): GitHub started its scheduled update late. Add a GitHub token in ⚙ SETTINGS so REFRESH can pull new data immediately.`, true);
+        pullMsg(`This is the newest data published (${Math.round(dataAgeMin())} min old): GitHub started its scheduled update late. Add a GitHub token in ⚙ SETTINGS → KEYS & LOGINS so REFRESH can pull new data immediately.`, true);
         setTimeout(() => pullMsg(''), 15000);
       }
       return;
@@ -805,13 +805,74 @@
   // ---------- settings ----------
   const dlg = $('settings'), form = $('settings-form'), FIELDS = ['refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec'];
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
+  // Two tabs in one form: SAVE saves both, and nothing typed is lost when switching.
+  const TABS = ['general', 'keys'];
+  function showTab(name, focus) {
+    TABS.forEach((t) => {
+      const b = $('tab-' + t), on = t === name;
+      b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $('pane-' + t).hidden = !on;
+      if (on && focus) b.focus();
+    });
+  }
+  TABS.forEach((t, i) => {
+    $('tab-' + t).addEventListener('click', () => showTab(t));
+    $('tab-' + t).addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); showTab(TABS[1 - i], true); } });
+  });
+  form.addEventListener('invalid', (e) => { const p = e.target.closest('.bb-pane'); if (p) showTab(p.id.slice(5)); }, true);   // show the tab with the field to fix
+
+  // Keys the LAN server uses. The page learns only whether each one is saved; typed values go to that server, never to storage.
+  const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'], ['ITICK_API_KEY', 'iTick', 'futures quotes'],
+    ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
+    ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
+    ['ALPACA_API_SECRET_KEY', 'Alpaca secret key', 'real-time stock stream'], ['BLS_CONTACT_EMAIL', 'BLS contact email', 'release calendar']];
+  const settingsErr = (msg) => { $('settings-err').textContent = msg || ''; $('settings-err').hidden = !msg; };
+  function renderServerKeys(h) {
+    const note = $('sk-note'), rows = $('sk-rows'), edit = !!(h && h.keys_editable);
+    rows.replaceChildren();
+    if (!h) {
+      note.replaceChildren('Provider keys can\'t be typed into this copy of the dashboard, because it has no private place to keep them. Open it from the local server on your PC (start-lan-server.bat) to update them here. The keys for the GitHub builds are changed in ',
+        el('a', { href: 'https://github.com/' + C.github.repo + '/settings/secrets/actions', target: '_blank', rel: 'noopener', textContent: 'the repository\'s secrets' }), '.');
+      return;
+    }
+    note.textContent = edit ? 'Saved encrypted on this PC and used right away. Saved keys are never shown. Leave a field empty to keep what is saved. The GitHub builds have their own copies.'
+      : 'Keys can be changed only on the PC that runs the server, at http://localhost:' + (location.port || 80) + '/. This device shows which ones are saved.';
+    SERVER_KEYS.forEach(([k, name, use]) => {
+      const saved = !!h.keys[k], label = el('span', null, el('b', { textContent: name }), ' ' + use), state = el('span', { className: 'bb-key-st' + (saved ? ' on' : ''), textContent: saved ? '● saved' : '○ not set' });
+      if (!edit) { rows.append(el('div', { className: 'bb-key' }, label, state)); return; }
+      const input = el('input', { type: k === 'BLS_CONTACT_EMAIL' ? 'text' : 'password', autocomplete: 'new-password', spellcheck: false, placeholder: saved ? 'type a new one to replace it' : '' });
+      input.dataset.key = k; input.setAttribute('aria-label', name);
+      const row = el('div', { className: 'bb-key' }, label, state, input);
+      if (saved) {
+        const rm = el('input', { type: 'checkbox' }); rm.dataset.remove = k;
+        rm.addEventListener('change', () => { input.disabled = rm.checked; if (rm.checked) input.value = ''; });
+        row.append(el('label', { className: 'bb-check' }, rm, ' Remove'));
+      }
+      rows.append(row);
+    });
+  }
+  let settingsOpen = 0;
   function openSettings() {
-    const s = API.settings();
+    const s = API.settings(), n = ++settingsOpen;
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
     form.elements.liveOn.checked = !s.liveOff;
+    settingsErr(''); showTab('general');
+    $('sk-rows').replaceChildren(); $('sk-note').textContent = 'Checking the local server…';
+    API.serverKeys().then((h) => { if (n === settingsOpen && dlg.open) renderServerKeys(h); });
     if (!dlg.open) dlg.showModal();
   }
+  $('settings-cancel').addEventListener('click', () => dlg.close('cancel'));
+  form.addEventListener('submit', async (e) => {
+    const change = { set: {}, remove: [...form.querySelectorAll('input[data-remove]:checked')].map((x) => x.dataset.remove) };
+    form.querySelectorAll('input[data-key]').forEach((x) => { const v = x.value.trim(); if (v) change.set[x.dataset.key] = v; });
+    if (!change.remove.length && !Object.keys(change.set).length) return;   // no server key touched: the form closes itself
+    e.preventDefault();
+    settingsErr(''); $('settings-save').disabled = true;
+    try { await API.saveServerKeys(change); await API.detectProxy(); dlg.close('save'); }
+    catch (err) { showTab('keys'); settingsErr('Keys not saved: ' + err.message); }
+    finally { $('settings-save').disabled = false; }
+  });
   dlg.addEventListener('close', () => {
+    settingsOpen++; $('sk-rows').replaceChildren();   // typed keys don't stay in the page
     if (dlg.returnValue !== 'save') return;
     const s = API.settings();
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });

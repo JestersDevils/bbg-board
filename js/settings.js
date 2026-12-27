@@ -18,6 +18,16 @@ window.MM_API = (() => {
     } catch (e) { /* not served by the bundled server */ }
     proxyAvailable = false; return false;
   }
-  return { settings, save, detectProxy, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; },
+  // The LAN server's saved keys, names and yes/no only: { keys: { NAME: true }, keys_editable }. Null without that server.
+  async function serverKeys() {
+    if (location.protocol === 'file:' || /\.github\.io$/.test(location.hostname)) return null;
+    try { const r = await fetch('proxy/health', { cache: 'no-store' }), j = r.ok ? await r.json() : null; return j && j.keys ? j : null; } catch (e) { return null; }
+  }
+  async function saveServerKeys(change) {
+    const r = await fetch('proxy/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.message || 'HTTP ' + r.status);
+  }
+  return { settings, save, detectProxy, serverKeys, saveServerKeys, get proxyAvailable() { return proxyAvailable; }, get proxyCanPull() { return proxyCanPull; }, get proxyCanLive() { return proxyCanLive; },
     get proxyCanData() { return proxyCanData; }, get proxyCanStream() { return proxyCanStream; } };   // data/stream: the LAN server (server/local.mjs)
 })();
