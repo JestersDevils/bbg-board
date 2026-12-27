@@ -168,7 +168,7 @@ dialog .bb-tabs button[aria-selected="true"] { background:#3a2a10; color:#ffa028
 .bb-keys { display:grid; gap:8px; }
 .bb-key { display:grid; grid-template-columns:1fr auto; gap:3px 8px; align-items:center; color:#8a8a8a; }
 .bb-key b { color:#ffa028; font-weight:400; } .bb-key input:not([type=checkbox]) { min-width:0; } .bb-key input:disabled { opacity:.4; }
-.bb-key > input:last-child, .bb-key > input:has(+ .bb-key-w), .bb-key-w { grid-column:1 / -1; }
+.bb-key > input:last-child { grid-column:1 / -1; }
 .bb-key-st { justify-self:end; } .bb-key-st.on { color:#33d17a; }
 .bb-form-err { color:#ff6b6b; }
 
