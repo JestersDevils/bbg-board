@@ -1,4 +1,4 @@
-"""Credit windows for market.json, from Eulerpool (tools/eulerpool.py; GitHub secret EULERPOOL_API_KEY):
+"""Credit windows for market.json, from Eulerpool (tools/eulerpool.py; key in EULERPOOL_API_KEY):
   * sovereign: G10 country risk premiums / default spreads, ratings, equity risk premiums
   * corporate: credit spread indices and market-implied default probabilities
 """
@@ -8,7 +8,7 @@ from status import mark
 def build_eulerpool(errors):
     import eulerpool, events
     if not eulerpool.key():
-        mark('eulerpool', None, 'EULERPOOL_API_KEY secret not set'); return None
+        mark('eulerpool', None, 'no key here: save one in SETTINGS → KEYS & LOGINS'); return None
     n = len(errors)
     raw, saved = events.cached('eulerpool_credit', 12, eulerpool.fetch, errors, retry_hours=6)
     if not raw:

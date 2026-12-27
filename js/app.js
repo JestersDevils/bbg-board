@@ -295,6 +295,13 @@
   const MAJOR = new Set(['USD', 'EUR', 'GBP', 'JPY', 'CNY', 'CAD']);
   const etDay = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(t));
   const etTime = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+  const KEYS_AT = '⚙ SETTINGS → KEYS & LOGINS';
+  // The status of a feed: from this browser's own jobs where they run it, else from the snapshot build.
+  const feedOf = (m, id) => [((state.server || {}).web && state.server.feeds) || [], (m && m.feeds) || (state.extras || {}).feeds || []].map((l) => l.find((f) => f.id === id)).find(Boolean);
+  const needKey = (m, ids, who) => {
+    const fs = ids.map((id) => feedOf(m, id)).filter(Boolean), f = fs.find((x) => x.ok === false) || fs[0];
+    return !f ? 'Not available yet: waiting for the first data.' : f.ok === null ? `Needs your ${who} key: save it in ${KEYS_AT}.` : 'Not available yet: ' + f.detail;
+  };
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
 
   function renderEvents(m) {
@@ -331,7 +338,7 @@
         tb.append(tr);
       });
       $('cal-sub').textContent = `${etDay(cal.from)} → ${etDay(cal.to)} · Times ET · ${evs.length} events`;
-      $('cal-note').textContent = cal.note + (m.av && !m.av.key_present ? ' Earnings need the Alpha Vantage key secret (see README).' : '');
+      $('cal-note').textContent = cal.note + (cal.events.some((e) => e.kind === 'earnings') || (m.av && m.av.key_present) ? '' : ' Earnings dates need a Finnhub key: ' + KEYS_AT + '.');
     }
     // indicators
     const ind = m.indicators;
@@ -339,7 +346,7 @@
       { f: 'value', fmt: (x, r) => (r.unit === 'K' ? (x > 0 ? '+' : '') + Math.round(x) + 'K' : x.toFixed(2) + r.unit) },
       { f: 'prev', fmt: (x, r) => (x == null ? '—' : r.unit === 'K' ? (x > 0 ? '+' : '') + Math.round(x) + 'K' : x.toFixed(2) + r.unit), cls: 'nm' },
       { f: 'date', fmt: (x) => (x ? x.slice(0, 7) : '—') }, { f: 'note', cls: 'l nm' }],
-      m.av && !m.av.key_present ? 'Needs the Alpha Vantage key: add it as the ALPHAVANTAGE_API_KEY repository secret (see README).' : 'Not available yet.');
+      needKey(m, ['massive_economy', 'av_indicators'], 'Massive or Alpha Vantage'));
     $('ind-note').textContent = ind && ind.saved ? `${ind.source}. Fetched ${fx.ago(ind.saved)}; refreshed daily.` : '';
     // news
     const news = m.news || [];
@@ -387,11 +394,12 @@
   }
 
   // ---------- local server data refresh (news, calendar actuals, FedWatch, Treasury curve, Massive, Eulerpool) ----------
-  // The local LAN server (server/local.mjs) keeps these fresh every few minutes. Elsewhere the snapshot builds supply them.
+  // The local LAN server (server/local.mjs) keeps these fresh every few minutes. On the website the snapshot builds supply the
+  // feeds that need no key, and js/webfeeds.js the ones that do, with the keys saved in this browser.
   const serverBase = () => (API.proxyAvailable && API.proxyCanData ? new URL('proxy', location.href).href : '');
   async function loadServerData() {
     const b = serverBase();
-    if (!b) return null;
+    if (!b) return MM_WEBFEEDS.report();
     try {
       const r = await fetch(b + '/data', { cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
@@ -408,10 +416,23 @@
     const p = numv(e.previous);
     if (p != null) e.vs_prev = a > p ? 'up' : a < p ? 'down' : 'flat';
   }
+  // Released US figures the calendar has no actual for: from the official series, when its latest value is the one that release reports.
+  const ACTUALS = [[/^(?:cpi y\/y|consumer price index \(yoy\)|cpi \(yoy\))/i, 'CPI inflation (YoY)', (v) => v.toFixed(1) + '%', 55], [/^unemployment rate/i, 'Unemployment rate', (v) => v.toFixed(1) + '%', 55],
+    [/non-?farm (?:employment change|payrolls)$|^nonfarm payrolls/i, 'Nonfarm payrolls (change)', (v) => v.toFixed(0) + 'K', 55],
+    [/^(?:advance |prelim |final )?gdp q\/q|^gdp \(qoq\)|^gdp growth rate/i, 'Real GDP (QoQ, annualized)', (v) => v.toFixed(1) + '%', 190]];
+  function fillActuals(events, items) {
+    events.forEach((e) => {
+      const t = Date.parse(e.time);
+      if (e.country !== 'USD' || e.actual || !(t <= Date.now())) return;
+      const a = ACTUALS.find((x) => x[0].test(e.title)), it = a && items.find((i) => i.name === a[1]);
+      const days = it ? (t - Date.parse(it.date + 'T00:00:00Z')) / 864e5 : 0;
+      if (days >= 1 && days < a[3] + 1) { e.actual = a[2](it.value); addSurprise(e); }
+    });
+  }
   const etYmd = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   function applyServerData(m, w) {
     if (!m || !w || !w.sections || m.provider !== 'snapshot') return;
-    const S = w.sections, snapT = Date.parse(m.generated_at) || 0, newer = (x) => x && x.data && Date.parse(x.at) > snapT;
+    const S = w.sections, snapT = Date.parse(m.generated_at) || 0, newer = (x, have) => x && x.data && (!have || Date.parse(x.at) > snapT);   // fills what the snapshot lacks, whatever its age
     if (S.news && S.news.data) {                         // merge: a feed the server can't reach still shows the build's headlines
       const seen = new Set(), keep = [];
       for (const n of [...S.news.data, ...(m.news || [])]) {
@@ -420,12 +441,17 @@
       }
       m.news = keep.sort((a, b) => (b.time || '').localeCompare(a.time || '')).slice(0, 120);
     }
-    if (newer(S.fedwatch)) m.fedwatch = S.fedwatch.data;
+    if (newer(S.fedwatch, m.fedwatch)) m.fedwatch = S.fedwatch.data;
     if (S.treasury && S.treasury.data && m.curve && (!m.curve.official || S.treasury.data.date >= m.curve.official.date)) m.curve.official = S.treasury.data;
-    if (newer(S.massive_economy)) m.massive_economy = S.massive_economy.data;
-    if (newer(S.indicators)) m.indicators = S.indicators.data;
-    if (newer(S.cds)) m.cds = S.cds.data;
+    if (newer(S.massive_economy, m.massive_economy)) m.massive_economy = S.massive_economy.data;
+    if (newer(S.indicators, m.indicators && (m.indicators.items || []).length)) m.indicators = S.indicators.data;
+    if (newer(S.cds, m.cds)) m.cds = S.cds.data;
     const cal = m.calendar;
+    if (S.earnings && S.earnings.data && cal && cal.events) {
+      cal.events = cal.events.filter((e) => e.kind !== 'earnings');
+      S.earnings.data.forEach((x) => { const t = Date.parse(x.time); if (t >= Date.parse(cal.from) && t <= Date.parse(cal.to)) { const e = Object.assign({}, x); addSurprise(e); cal.events.push(e); } });
+      cal.events.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+    }
     if (S.ff && S.ff.data && cal && cal.events) {         // Forex Factory: actuals as released, and next week once it starts
       const key = (e, t) => e.title + '|' + e.country + '|' + t;
       const idx = new Map(cal.events.filter((e) => e.source === 'Forex Factory').map((e) => [key(e, Date.parse(e.time)), e]));
@@ -444,7 +470,16 @@
         added.forEach(addSurprise); cal.events.push(...added); cal.events.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
       }
     }
+    if (cal && cal.events && m.indicators) fillActuals(cal.events, m.indicators.items || []);
   }
+
+  // Keyed feeds on the website: run what is due, and draw each result as it arrives.
+  const runWebFeeds = () => MM_WEBFEEDS.run(async () => {
+    const w = await MM_WEBFEEDS.report();
+    if (!w || !w.sections) return;
+    state.server = w; applyServerData(state.model, w); applyServerData(state.extras, w); render();
+  });
+  setInterval(runWebFeeds, 60000);
 
   // ---------- auto-refresh schedule ----------
   // Default: every 5 min while index futures trade (Sun 5pm to Fri 5pm New York), every 30 min otherwise.
@@ -545,9 +580,7 @@
     const c = m.cds !== undefined ? m.cds : (state.extras || {}).cds;
     const risk = (v) => (bad(v) || +v === 0 ? 'flat' : v > 0 ? 'dn' : 'up');            // widening is bad news
     const bpv = (v) => (bad(v) ? '—' : (+v).toFixed(1));
-    const feeds = (m.feeds || (state.extras || {}).feeds) || [];
-    const fd = (id) => feeds.find((f) => f.id === id);
-    const why = (id, secret) => { const f = fd(id); return f ? (f.ok === null ? `add the ${secret} GitHub secret.` : f.detail) : 'waiting for the next data build.'; };
+    const why = state.loading ? 'Loading…' : needKey(m, ['eulerpool'], 'Eulerpool');
     const day = (v) => (v ? (/T/.test(v) ? fx.time(v) + ' ET' : fx.date(String(v).slice(0, 10))) : '—');
     // sovereign: Eulerpool country risk
     const sov = c && c.sovereign, epSov = c && c.sovereign_source;
@@ -565,19 +598,19 @@
         : 'Default spread = the extra yield a country pays for its credit risk, set from its rating (Damodaran method, updated weekly). Country risk premium = default spread scaled for equity risk.') +
         ' Red = widening, green = tightening.';
     } else {
-      fill($('scds-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8], state.loading ? 'Loading…' : 'Sovereign spreads not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+      fill($('scds-rows'), null, [1, 2, 3, 4, 5, 6, 7, 8], why);
       $('scds-sub').textContent = '—'; $('scds-note').textContent = '';
     }
     // corporate: credit spread indices, default probabilities, single-name CDS
     fill($('cspr-rows'), c && c.spreads, [{ f: 'name', cls: 'l sym' }, { f: 'value_bp', fmt: bpv, cls: 'surp' }, { f: 'chg_bp', fmt: fx.bp, cls: (r) => risk(r.chg_bp) },
       { f: 'chg_1w_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1w_bp) }, { f: 'chg_1m_bp', fmt: fx.bp, cls: (r) => risk(r.chg_1m_bp) }, { node: (r) => trendSvg(r.trend), cls: 'l' }, { f: 'as_of', fmt: day }],
-      state.loading ? 'Loading…' : 'Credit spreads not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+      why);
     const dp = c && c.default_probabilities, rows = (dp && dp.rows) || [];
     const hz = [...new Set(rows.flatMap((r) => Object.keys(r.horizons || {})))].sort((a, b) => parseInt(a) - parseInt(b));
     $('cpd-head').replaceChildren(el('tr', null, el('th', { className: 'l', textContent: 'Credit bucket' }), el('th', { textContent: 'Spread (bp)' }),
       ...hz.map((h) => el('th', { textContent: h + ' default prob.' }))));
     fill($('cpd-rows'), rows, [{ f: 'bucket', cls: 'l sym' }, { f: 'spread_bp', fmt: bpv }, ...hz.map((h) => ({ f: 'horizons', fmt: (o) => (o && o[h] != null ? o[h].toFixed(2) + '%' : '—'), cls: 'surp' }))],
-      state.loading ? 'Loading…' : 'Default probabilities not available yet: ' + why('eulerpool', 'EULERPOOL_API_KEY'));
+      why);
     $('cpd-title').textContent = 'Implied default probabilities' + (dp ? ` · cumulative, ${Math.round((dp.recovery || 0.4) * 100)}% recovery` : '');
     $('ccds-sub').textContent = c && c.spreads && c.spreads.length ? 'Eulerpool' : '—';
     $('ccds-note').textContent = 'Credit spreads = extra yield on corporate bonds over Treasuries (ICE BofA option-adjusted spreads and Moody\'s Baa/Aaa, via FRED). ' +
@@ -588,8 +621,7 @@
   // ---------- funding conditions + full economy (Massive /fed/v1) ----------
   function renderMassiveEcon(m) {
     const x = m.massive_economy !== undefined ? m.massive_economy : (state.extras || {}).massive_economy;
-    const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'massive_economy');
-    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null ? 'add the MASSIVE_API_KEY GitHub secret.' : feed.detail) : 'waiting for the next data build.');
+    const why = state.loading ? 'Loading…' : needKey(m, ['massive_economy'], 'Massive');
     const per = (d) => (!d ? '—' : /-01$/.test(d) ? d.slice(0, 7) : fx.date ? fx.date(d) : d);
     const f = x && x.funding;
     // funding
@@ -639,7 +671,7 @@
   function renderNarwhal(m) {
     const x = (m.narwhal !== undefined ? m.narwhal : (state.extras || {}).narwhal) || {};
     const feed = ((m.feeds || (state.extras || {}).feeds) || []).find((f) => f.id === 'narwhal');
-    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null ? 'save a Narwhal key in ⚙ SETTINGS → KEYS & LOGINS at http://localhost:8080/ on the PC that runs the local server.' : feed.detail) : 'waiting for the next data build.');
+    const why = state.loading ? 'Loading…' : 'Not available yet: ' + (feed ? (feed.ok === null ? MM_WEBFEEDS.usable() ? 'Narwhal refuses calls from web pages, so this window fills only on the local server (start-lan-server.bat).' : 'save a Narwhal key in ⚙ SETTINGS → KEYS & LOGINS at http://localhost:8080/ on the PC that runs the local server.' : feed.detail) : 'waiting for the next data build.');
     const none = (n) => Array(n).fill(1);
     const p0 = (v) => (bad(v) ? '—' : (v * 100).toFixed(0) + '%');
     const int = (v) => (bad(v) ? '—' : Math.round(v).toLocaleString('en-US'));
@@ -807,15 +839,17 @@
     const age = m.generated_at ? (Date.now() - Date.parse(m.generated_at)) / 60000 : null;
     rows.push({ group: 'Snapshot (GitHub build)', name: 'Snapshot data file', st: age == null ? 'bad' : age < staleAfterMin() ? 'ok' : age < 120 ? 'warn' : 'bad',
       detail: age == null ? (state.error || 'not loaded') : 'built ' + fx.ago(m.generated_at), at: m.generated_at });
-    (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
+    const own = state.server && state.server.web ? state.server.feeds || [] : [];   // keyed feeds this browser runs itself
+    (m.feeds || []).filter((f) => !(f.ok === null && own.some((x) => x.id === f.id)))
+      .map((f) => (own.length && f.ok === null && /^massive/.test(f.id) ? Object.assign({}, f, { detail: 'only on the local server' + (f.id === 'massive' ? '; futures changes here are against Yahoo\'s previous close' : '') }) : f)).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
     const lv = (k, name, offMsg) => { const x = live[k];
       rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
-    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || API.proxyCanStream ? 'not started' : 'needs the local server, or a Finnhub key in SETTINGS → KEYS & LOGINS');
+    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || API.proxyCanStream ? 'not started' : 'needs a Finnhub key: ' + KEYS_AT);
     lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'only on the local server; prices here come from the snapshot');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
-    const w = state.server, wg = 'Local server (data refresh)';
+    const w = state.server, wg = w && w.web ? 'This browser (your saved keys)' : 'Local server (data refresh)';
     if (w) {
-      rows.push({ group: wg, name: 'Data jobs', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
+      if (!w.web || w.error) rows.push({ group: wg, name: 'Data jobs', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
       (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));
     } else rows.push({ group: wg, name: 'Data jobs', st: 'off', detail: 'only on the local server; the snapshot builds supply this data here', at: null });
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
@@ -859,23 +893,31 @@
   });
   form.addEventListener('invalid', (e) => { const p = e.target.closest('.bb-pane'); if (p) showTab(p.id.slice(5)); }, true);   // show the tab with the field to fix
 
+  // On the website the keys are kept in this browser (js/webfeeds.js). Narwhal refuses calls from web pages, and Alpaca's paid key stays on the PC.
+  const WEB_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'live stock stream, market news, earnings dates'], ['MASSIVE_API_KEY', 'Massive', 'funding conditions, US economy'],
+    ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'], ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows']];
+  let webKeys = false;   // the open dialog edits this browser's keys
   // Keys the LAN server uses. The page learns only whether each one is saved; typed values go to that server, never to storage.
   const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'],  ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
     ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['NARWHAL_API_KEY', 'Narwhal', 'rate odds, world yields, auctions, positioning'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
     ['ALPACA_API_SECRET_KEY', 'Alpaca secret key', 'real-time stock stream'], ['BLS_CONTACT_EMAIL', 'BLS contact email', 'release calendar']];
   const settingsErr = (msg) => { $('settings-err').textContent = msg || ''; $('settings-err').hidden = !msg; };
   function renderServerKeys(h) {
-    const note = $('sk-note'), rows = $('sk-rows'), edit = !!(h && h.keys_editable);
+    webKeys = !h && MM_WEBFEEDS.usable();
+    const note = $('sk-note'), rows = $('sk-rows'), edit = webKeys || !!(h && h.keys_editable);
+    $('sk-title').textContent = webKeys ? 'Data provider keys (saved in this browser)' : 'Data provider keys (local server)';
+    $('fh-own').hidden = webKeys;   // the Finnhub key is in the list above
     rows.replaceChildren();
-    if (!h) {
-      note.replaceChildren('Provider keys can\'t be typed into this copy of the dashboard, because it has no private place to keep them. Open it from the local server on your PC (start-lan-server.bat) to update them here. The keys for the GitHub builds are changed in ',
-        el('a', { href: 'https://github.com/' + C.github.repo + '/settings/secrets/actions', target: '_blank', rel: 'noopener', textContent: 'the repository\'s secrets' }), '.');
+    if (!h && !webKeys) {
+      note.textContent = 'Keys can\'t be saved in this copy. Use the website, or the local server on your PC (start-lan-server.bat).';
       return;
     }
-    note.textContent = edit ? 'Saved encrypted on this PC and used right away. Saved keys are never shown. Leave a field empty to keep what is saved. The GitHub builds have their own copies.'
+    note.textContent = webKeys ? 'The website uses only the keys you save here, never GitHub secrets. They stay in this browser, unencrypted, and each goes only to its own provider, so use a device that is yours. Every other browser or device needs them typed in again. Leave a field empty to keep what is saved.'
+      : edit ? 'Saved encrypted on this PC and used right away. Saved keys are never shown. Leave a field empty to keep what is saved. The website keeps its own copies, in each browser.'
       : 'Keys can be changed only on the PC that runs the server, at http://localhost:' + (location.port || 80) + '/. This device shows which ones are saved.';
-    SERVER_KEYS.forEach(([k, name, use]) => {
-      const saved = !!h.keys[k], label = el('span', null, el('b', { textContent: name }), ' ' + use), state = el('span', { className: 'bb-key-st' + (saved ? ' on' : ''), textContent: saved ? '● saved' : '○ not set' });
+    const have = webKeys ? MM_WEBFEEDS.keysOf(API.settings()) : h.keys;
+    (webKeys ? WEB_KEYS : SERVER_KEYS).forEach(([k, name, use]) => {
+      const saved = !!have[k], label = el('span', null, el('b', { textContent: name }), ' ' + use), state = el('span', { className: 'bb-key-st' + (saved ? ' on' : ''), textContent: saved ? '● saved' : '○ not set' });
       if (!edit) { rows.append(el('div', { className: 'bb-key' }, label, state)); return; }
       const input = el('input', { type: k === 'BLS_CONTACT_EMAIL' ? 'text' : 'password', autocomplete: 'new-password', spellcheck: false, placeholder: saved ? 'type a new one to replace it' : '' });
       input.dataset.key = k; input.setAttribute('aria-label', name);
@@ -888,12 +930,12 @@
       rows.append(row);
     });
   }
-  let settingsOpen = 0;
+  let settingsOpen = 0, newKeys = null;
   function openSettings() {
     const s = API.settings(), n = ++settingsOpen;
     FIELDS.forEach((k) => { form.elements[k].value = s[k] ?? ''; });
     form.elements.liveOn.checked = !s.liveOff;
-    settingsErr(''); showTab('general');
+    settingsErr(''); showTab('general'); newKeys = null; webKeys = false; $('fh-own').hidden = false;
     $('sk-rows').replaceChildren(); $('sk-note').textContent = 'Checking the local server…';
     API.serverKeys().then((h) => { if (n === settingsOpen && dlg.open) renderServerKeys(h); });
     if (!dlg.open) dlg.showModal();
@@ -902,21 +944,32 @@
   form.addEventListener('submit', async (e) => {
     const change = { set: {}, remove: [...form.querySelectorAll('input[data-remove]:checked')].map((x) => x.dataset.remove) };
     form.querySelectorAll('input[data-key]').forEach((x) => { const v = x.value.trim(); if (v) change.set[x.dataset.key] = v; });
-    if (!change.remove.length && !Object.keys(change.set).length) return;   // no server key touched: the form closes itself
+    if (!change.remove.length && !Object.keys(change.set).length) return;   // no provider key touched: the form closes itself
+    if (webKeys) {   // kept with this browser's other settings when the form closes
+      const bad = Object.keys(change.set).find((k) => !/^[\x21-\x7e]{1,300}$/.test(change.set[k]));
+      if (bad) { e.preventDefault(); showTab('keys'); settingsErr('Keys not saved: ' + WEB_KEYS.find((x) => x[0] === bad)[1] + ' has spaces or characters a key cannot contain'); return; }
+      const k = Object.assign(MM_WEBFEEDS.keysOf(API.settings()), change.set);
+      change.remove.forEach((n) => { delete k[n]; });
+      form.elements.finnhubKey.value = k.FINNHUB_API_KEY || ''; delete k.FINNHUB_API_KEY;
+      newKeys = k; return;
+    }
     e.preventDefault();
     settingsErr(''); $('settings-save').disabled = true;
     try { await API.saveServerKeys(change); await API.detectProxy(); dlg.close('save'); }
     catch (err) { showTab('keys'); settingsErr('Keys not saved: ' + err.message); }
     finally { $('settings-save').disabled = false; }
   });
-  dlg.addEventListener('close', () => {
+  dlg.addEventListener('close', async () => {
     settingsOpen++; $('sk-rows').replaceChildren();   // typed keys don't stay in the page
     if (dlg.returnValue !== 'save') return;
-    const s = API.settings();
+    const old = API.settings(), s = API.settings();
+    if (newKeys) { s.keys = newKeys; newKeys = null; }
     FIELDS.forEach((k) => { if (k !== 'refreshSec') s[k] = form.elements[k].value.trim(); });
     s.refreshSec = Math.max(15, +form.elements.refreshSec.value || 300);
     s.liveOff = !form.elements.liveOn.checked;
-    API.save(s); schedule(); state.model = null; render(); refresh().then(startLive);
+    API.save(s);
+    if (MM_WEBFEEDS.usable()) await MM_WEBFEEDS.keysChanged(old, s);
+    schedule(); state.model = null; render(); refresh().then(() => { startLive(); runWebFeeds(); });
   });
   $('btn-settings').addEventListener('click', openSettings);
   $('btn-refresh').addEventListener('click', () => pullNow(false));
@@ -926,5 +979,5 @@
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
-  API.detectProxy().then(async () => { schedule(); await refresh(); startLive(); pullNow(true); });
+  API.detectProxy().then(async () => { schedule(); await refresh(); startLive(); pullNow(true); runWebFeeds(); });
 })();

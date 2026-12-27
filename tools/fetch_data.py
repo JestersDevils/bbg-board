@@ -274,7 +274,7 @@ def main(out):
             det = ('settlements: ' + ', '.join(done)) if done else 'no settlement matched the Yahoo contract'
             print('massive:', det); mark('massive', bool(done), det)
         except Exception as e: ERRORS.append(f'massive futures: {e}'); mark('massive', False, str(e)[:160])
-    else: mark('massive', None, 'MASSIVE_API_KEY secret not set')
+    else: mark('massive', None, 'no key here: save one in SETTINGS → KEYS & LOGINS')
     try: openings = build_openings(daily, intra, clk, quotes)
     except Exception: openings = []; ERRORS.append('openings: ' + traceback.format_exc(limit=1))
     try: fairvalue = build_fairvalue(openings, quotes, clk)

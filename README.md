@@ -20,15 +20,27 @@ A terminal-style HTML5 dashboard for US markets. It runs in any modern browser: 
 - **Funding conditions (Massive):** overnight rates (EFFR, IORB, SOFR, TGCR, OBFR, 90-day commercial paper) with 1-day, 1-week and 1-month changes, the 25th–75th percentile spread and volumes. Also the Fed's reverse repo and repo usage, the target range, SOFR − IORB, and the last FOMC move.
 - **US economy · all series (Massive):** every series from Massive's `/fed/v1` endpoints. Inflation: CPI, core CPI, PCE and core PCE as YoY, MoM and level, plus consumer spending. Inflation expectations: the Cleveland Fed model and market breakevens. Labor market: unemployment, participation, job openings and wages. Treasury yields: 1M–30Y, plus 2s10s and 3m10y. Refreshed every 6 hours.
 - **Corporate events (Massive `/tmx/v1/corporate-events`, Wall Street Horizon):** earnings dates (with Finnhub EPS estimates) plus dividends, splits, shareholder meetings and analyst days for the large caps, in the calendar. This endpoint needs a Massive plan that includes it. Until then, earnings come from Finnhub or Alpha Vantage, and FEEDS says so.
-- **Latest US economic data:** from Massive (`MASSIVE_API_KEY`): CPI and core CPI YoY, PCE and core PCE YoY, unemployment, average hourly earnings YoY, JOLTS job openings, the effective fed funds rate and the target range. From Alpha Vantage: payrolls change, retail sales MoM and real GDP. Alpha Vantage also covers CPI, unemployment and fed funds when there is no Massive key.
+- **Latest US economic data:** from Massive: CPI and core CPI YoY, PCE and core PCE YoY, unemployment, average hourly earnings YoY, JOLTS job openings, the effective fed funds rate and the target range. From Alpha Vantage: payrolls change, retail sales MoM and real GDP. Alpha Vantage also covers CPI, unemployment and fed funds when there is no Massive key.
 
-### Alpha Vantage key (one-time)
-The key must **not** go in the code, because this repo is public. Store it as a repository secret:
-1. Go to GitHub → **Settings → Secrets and variables → Actions → New repository secret**.
-2. Set the name to `ALPHAVANTAGE_API_KEY` and paste your key as the value.
-3. Go to **Actions → Deploy to GitHub Pages → Run workflow**, or wait for the next scheduled run.
+### Provider keys
+The repository is public and its GitHub builds use **no secrets**: they fetch only sources that need no key. Feeds that need
+a key run where the key is saved:
+- **On the website:** open ⚙ SETTINGS → KEYS & LOGINS and save the Finnhub, Massive, Alpha Vantage and Eulerpool keys. They
+  stay in that browser (localStorage, unencrypted) and each is sent only to its own provider, so use a device that is yours.
+  Every other browser or device needs them typed in again. `js/webfeeds.js` runs the feeds and remembers when each is next due.
+- **On the LAN server:** the same tab at http://localhost:8080/ or `set-keys.bat` (encrypted on the PC).
 
-The free key allows 25 calls a day, so earnings and indicators are cached and refreshed once a day (about 7 calls). If a call fails, it isn't retried for 6 hours. Without the key, the calendar, news and all market data still work.
+| Key | On the website | Only on the LAN server |
+|---|---|---|
+| Finnhub | live stock and FX stream, market news (10 min), earnings dates (6 h) | |
+| Massive | funding conditions, US economy, indicators (6 h, 5 calls) | official futures settlements; the website compares with Yahoo's previous close |
+| Alpha Vantage | payrolls, retail sales, GDP (daily, 3 calls) | |
+| Eulerpool | credit windows (12 h, 3 calls) | |
+| Narwhal | not possible: its API refuses calls from web pages | rate odds, world yields, auctions, positioning |
+| Alpaca | never: paid key | real-time stock stream |
+
+Free limits are shared by every place a key is used: Alpha Vantage allows 25 calls a day (each browser uses about 3, the LAN
+server about 10) and Massive 5 a minute. A free Finnhub key allows one stream at a time.
 
 ## Run it
 
@@ -52,8 +64,9 @@ The **KEYS & LOGINS** tab holds everything secret:
 
 | Key | Where it is kept |
 |---|---|
-| Data provider keys (Finnhub, Massive, Alpha Vantage, Eulerpool, Alpaca, BLS email) | Encrypted on the PC that runs the LAN server. Editable only there, at http://localhost:8080/; never sent back to the page |
-| GitHub token (optional: lets ⟳ REFRESH start a data build) and this browser's own Finnhub key (optional) | That browser's localStorage |
+| Data provider keys on the LAN server (Finnhub, Massive, Alpha Vantage, Eulerpool, Narwhal, Alpaca, BLS email) | Encrypted on the PC that runs it. Editable only there, at http://localhost:8080/; never sent back to the page |
+| Data provider keys on the website (Finnhub, Massive, Alpha Vantage, Eulerpool) | That browser's localStorage |
+| GitHub token (optional: lets ⟳ REFRESH start a data build) | That browser's localStorage |
 
 ## Files
 ```
@@ -62,6 +75,7 @@ css/style.css         styles
 js/config.js          data locations and defaults
 js/settings.js        browser settings + local-server detection
 js/app.js             rendering, settings, refresh
+js/webfeeds.js        feeds that need a key, on the website
 js/providers/snapshot.js   reads the free market.json snapshot
 tools/fetch_data.py   builds market.json (Yahoo via yfinance, U.S. Treasury, NYSE calendar)
 tools/events.py       calendar, earnings, US data, news (Forex Factory, Massive, Alpha Vantage, RSS)
@@ -111,7 +125,7 @@ gives a link that applies the same layout on another device or browser; LOAD LAY
   ⚙ SETTINGS → KEYS & LOGINS: a fine-grained token for this repository only with **Actions: Read and write**. It is stored only in
   that browser and sent only to api.github.com. The app shows a timer and loads the new snapshot when it's ready
   (about 2–4 min). On the bundled local server, REFRESH runs `tools/fetch_data.py` on your computer instead
-  (needs `pip install -r tools/requirements.txt`; set `ALPHAVANTAGE_API_KEY` for calendar extras).
+  (needs `pip install -r tools/requirements.txt`).
 * **Auto-refresh** (default): every 5 min from Sunday 5pm to Friday 5pm New York time, every 30 min otherwise.
   The GitHub Action asks to rebuild on the same schedule (`tools/gate.py`), **but GitHub throttles frequent
   scheduled runs and often starts them only every 1–2 hours.** The header flags stale data with ⟳ PULL NOW.
@@ -149,7 +163,7 @@ government yields with US inflation expectations, Treasury auctions (both about 
 - A running total stops at $9.00 a month, and no call is made when Narwhal reports less than $0.50 left.
 - When a limit is reached, the windows keep their last data until the credit renews on the 1st. FEEDS shows the total.
 
-### Optional secrets: MASSIVE_API_KEY, EULERPOOL_API_KEY
+### Massive and Eulerpool
 - **MASSIVE_API_KEY** (massive.com, formerly Polygon.io; the free Basic plan is enough): official CME **settlement prices**
   for ES, NQ, YM and RTY, used as the previous close for the day's change (the FEEDS dialog shows the contract and session).
   It also supplies the economic data listed above. The plan allows 5 calls a minute, so the build spaces its calls 12.5 s apart.
@@ -159,8 +173,3 @@ government yields with US inflation expectations, Treasury auctions (both about 
   - **Corporate Credit:** corporate credit spread indices from `/api/1/macro/credit-spreads` (ICE BofA OAS and Moody's Baa/Aaa, via FRED), plus implied default probabilities by credit bucket from `/api/1/fixed-income/default-probabilities`.
 
   The build keeps its own history, for 1W/1M changes and trend lines.
-
-### Optional secret: FINNHUB_API_KEY
-Add it under repo Settings → Secrets and variables → Actions. The build then adds Finnhub market news to Top News
-and uses Finnhub's earnings calendar (with reported EPS vs estimate) instead of Alpha Vantage's.
-Secrets stay on GitHub; the page never receives them. (For tick-by-tick streaming in the browser, enter a key in ⚙ SETTINGS → KEYS & LOGINS on that device.)

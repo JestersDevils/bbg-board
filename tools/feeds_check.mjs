@@ -1,5 +1,5 @@
 // Runs every data job of the local server (server/feeds.mjs) once and prints a summary. Used by
-// .github/workflows/feeds-check.yml to test them against the real sources with the repository secrets.
+// .github/workflows/feeds-check.yml to test them against the real sources. Keys are optional (environment variables).
 // Prints counts and short samples only, never a key.
 import * as feeds from '../server/feeds.mjs';
 
