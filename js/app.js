@@ -370,12 +370,12 @@
     const s = API.settings(), P = PROVIDERS[s.provider] || PROVIDERS.snapshot;
     busy = true; state.loading = true; $('btn-refresh').classList.add('spin');
     try {
-      const [mdl, extras, , wk] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null), loadCrypto(), loadWorkerData()]);
+      const [mdl, extras, , sd] = await Promise.all([P.load(), P === PROVIDERS.snapshot ? null : PROVIDERS.snapshot.load().catch(() => null), loadCrypto(), loadServerData()]);
       // never replace newer data with an older copy (e.g. a CDN edge that hasn't caught up yet)
       if (P !== PROVIDERS.snapshot || newer(state.model && state.model.provider === 'snapshot' ? state.model : null, mdl)) state.model = mdl;
       if (!extras || newer(state.extras, extras)) state.extras = extras || state.extras;
-      if (wk) state.worker = wk;
-      applyWorker(state.model, state.worker); applyWorker(state.extras, state.worker);
+      if (sd) state.server = sd;
+      applyServerData(state.model, state.server); applyServerData(state.extras, state.server);
       applyLiveTo(state.model); applyLiveTo(state.extras); if (state.model) deriveLive(state.model);
       state.error = null; state.updated = new Date();
     }
@@ -385,22 +385,16 @@
     if (again) { again = false; refresh(); }
   }
 
-  // ---------- Cloudflare Worker data refresh (news, calendar actuals, FedWatch, Treasury curve, Massive, Eulerpool) ----------
-  // The Worker's scheduled run keeps these fresh every 10 min to 12 h; the GitHub snapshot (a few builds a day) is the fallback.
-  function workerBase() {
-    const b = (API.settings().liveProxy || C.dataWorker || '').trim();
-    try { return /^https:\/\//.test(b) ? new URL(b).origin : ''; } catch (e) { return ''; }
-  }
-  // The local LAN server (server/local.mjs) runs the Worker's jobs on this network: use it first when the page comes from it.
-  const localBase = () => (API.proxyAvailable && API.proxyCanData ? new URL('proxy', location.href).href : '');
-  async function loadWorkerData() {
-    const b = localBase() || workerBase();
+  // ---------- local server data refresh (news, calendar actuals, FedWatch, Treasury curve, Massive, Eulerpool) ----------
+  // The local LAN server (server/local.mjs) keeps these fresh every few minutes. Elsewhere the snapshot builds supply them.
+  const serverBase = () => (API.proxyAvailable && API.proxyCanData ? new URL('proxy', location.href).href : '');
+  async function loadServerData() {
+    const b = serverBase();
     if (!b) return null;
     try {
       const r = await fetch(b + '/data', { cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
-      if (!j.sections) throw new Error('this Worker has no /data yet: paste the new worker/live-proxy.js (docs/claude-for-chrome-cloudflare-data.md)');
+      if (!r.ok || !j.sections) throw new Error(j.error || 'HTTP ' + r.status);
       return j;
     } catch (e) { return { error: e.message, sections: {}, feeds: [], generated_at: new Date().toISOString() }; }
   }
@@ -414,10 +408,10 @@
     if (p != null) e.vs_prev = a > p ? 'up' : a < p ? 'down' : 'flat';
   }
   const etYmd = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  function applyWorker(m, w) {
+  function applyServerData(m, w) {
     if (!m || !w || !w.sections || m.provider !== 'snapshot') return;
     const S = w.sections, snapT = Date.parse(m.generated_at) || 0, newer = (x) => x && x.data && Date.parse(x.at) > snapT;
-    if (S.news && S.news.data) {                         // merge: a feed the Worker can't reach still shows the build's headlines
+    if (S.news && S.news.data) {                         // merge: a feed the server can't reach still shows the build's headlines
       const seen = new Set(), keep = [];
       for (const n of [...S.news.data, ...(m.news || [])]) {
         const k = (n.title || '').toLowerCase().replace(/\W+/g, '').slice(0, 80);
@@ -483,7 +477,7 @@
     return m && seg ? m[1] + '/' + seg : C.github.repo;
   }
   const dataAgeMin = () => { const g = state.model && state.model.generated_at; return g ? (Date.now() - Date.parse(g)) / 60000 : Infinity; };
-  const staleAfterMin = () => 400;    // GitHub builds a few times a day (longest gap 6 h); the Worker refreshes the rest
+  const staleAfterMin = () => 400;    // GitHub builds a few times a day (longest gap 6 h)
   let lastDispatch = +localStorage.getItem('mm.lastPull') || 0;
 
   async function pullNow(auto) {
@@ -755,9 +749,8 @@
   function startLive() {
     const s = API.settings();
     if (s.liveOff) { MM_LIVE.stop(); return; }
-    // quotes: the URL in Settings, else the bundled local server, else the built-in Cloudflare Worker
-    const base = s.liveProxy ? s.liveProxy.trim() : API.proxyAvailable && API.proxyCanLive ? 'proxy' : workerBase();
-    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: API.proxyCanStream ? new URL('proxy', location.href).href : workerBase(), streamVia: API.proxyCanStream ? ' via local server' : ' via Worker', pollSec: API.proxyCanData ? 10 : 15, onTick, onStatus: liveStatus });
+    const base = API.proxyAvailable && API.proxyCanLive ? 'proxy' : '';   // quotes come only through a local server
+    MM_LIVE.start({ model: state.model && state.model.provider === 'snapshot' ? state.model : state.extras || state.model, settings: s, proxyBase: base, streamBase: API.proxyCanStream ? new URL('proxy', location.href).href : '', pollSec: API.proxyCanData ? 10 : 15, onTick, onStatus: liveStatus });
   }
 
   // ---------- FEEDS indicator: health of every data source ----------
@@ -771,20 +764,20 @@
     (m.feeds || []).forEach((f) => rows.push({ group: 'Build feeds: ' + f.group, name: f.name, st: f.ok === null ? 'off' : f.ok ? (f.detail === 'cached' ? 'ok' : 'ok') : (f.detail || '').includes('waiting') ? 'warn' : 'bad', detail: f.detail, at: f.at }));
     const lv = (k, name, offMsg) => { const x = live[k];
       rows.push({ group: 'Live feeds (this browser)', name, st: !x ? 'off' : x.state === 'live' ? 'ok' : x.state === 'error' ? 'bad' : 'warn', detail: x ? x.note || x.state : offMsg, at: x ? new Date(x.at).toISOString() : null }); };
-    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || workerBase() ? 'not started' : 'no Finnhub key and no Worker');
-    lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'no relay: local server or Cloudflare Worker');
+    lv('stocks', 'Stock stream (Finnhub)', s.finnhubKey || API.proxyCanStream ? 'not started' : 'needs the local server, or a Finnhub key in SETTINGS → KEYS & LOGINS');
+    lv('markets', 'Quote relay (futures, indices, FX, rates; stocks when the stream is down)', 'only on the local server; prices here come from the snapshot');
     lv('crypto', 'Crypto stream (Coinbase)', 'off');
-    const w = state.worker, wg = localBase() ? 'Local server (data refresh)' : 'Cloudflare Worker (data refresh)';
+    const w = state.server, wg = 'Local server (data refresh)';
     if (w) {
-      rows.push({ group: wg, name: 'Worker /data endpoint', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
+      rows.push({ group: wg, name: 'Data jobs', st: w.error ? 'bad' : 'ok', detail: w.error || 'read ' + fx.ago(w.generated_at), at: w.generated_at });
       (w.feeds || []).forEach((f) => rows.push({ group: wg, name: f.name, st: f.ok === null ? 'off' : f.ok ? (/failed/.test(f.detail || '') ? 'warn' : 'ok') : 'bad', detail: f.detail, at: f.at }));
-    } else rows.push({ group: wg, name: 'Worker /data endpoint', st: 'off', detail: 'no Worker URL (MM_CONFIG.dataWorker)', at: null });
+    } else rows.push({ group: wg, name: 'Data jobs', st: 'off', detail: 'only on the local server; the snapshot builds supply this data here', at: null });
     rows.push({ group: 'Live feeds (this browser)', name: 'CoinGecko crypto rankings', st: state.crypto && !state.cryptoErr ? 'ok' : state.cryptoErr ? (state.crypto ? 'warn' : 'bad') : 'off', detail: state.cryptoErr || (state.crypto ? 'ok' : 'not loaded'), at: state.crypto && state.crypto.time });
     return rows;
   }
   function renderFeeds() {
     const rows = feedRows();
-    const stock = rows.filter((r) => /iTick|Massive futures|Yahoo|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
+    const stock = rows.filter((r) => /Massive futures|Yahoo|Stock stream|Quote relay|Snapshot data/.test(r.name) && r.st !== 'off');
     const worst = (rs) => (rs.some((r) => r.st === 'bad') ? 'bad' : rs.some((r) => r.st === 'warn') ? 'warn' : rs.length ? 'ok' : 'off');
     const others = rows.filter((r) => !stock.includes(r) && r.st !== 'off');
     $('feeds-dots').replaceChildren(dot(worst(stock)), dot(worst(others)));
@@ -803,7 +796,7 @@
   setInterval(renderFeeds, 5000);
 
   // ---------- settings ----------
-  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'liveProxy', 'livePollSec'];
+  const dlg = $('settings'), form = $('settings-form'), FIELDS = ['refreshMode', 'refreshSec', 'ghToken', 'finnhubKey', 'livePollSec'];
   $('refresh-buttons').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { form.elements.refreshSec.value = b.dataset.s; form.elements.refreshMode.value = 'fixed'; } });
   // Two tabs in one form: SAVE saves both, and nothing typed is lost when switching.
   const TABS = ['general', 'keys'];
@@ -821,8 +814,7 @@
   form.addEventListener('invalid', (e) => { const p = e.target.closest('.bb-pane'); if (p) showTab(p.id.slice(5)); }, true);   // show the tab with the field to fix
 
   // Keys the LAN server uses. The page learns only whether each one is saved; typed values go to that server, never to storage.
-  const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'], ['ITICK_API_KEY', 'iTick', 'futures quotes'],
-    ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
+  const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'],  ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
     ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
     ['ALPACA_API_SECRET_KEY', 'Alpaca secret key', 'real-time stock stream'], ['BLS_CONTACT_EMAIL', 'BLS contact email', 'release calendar']];
   const settingsErr = (msg) => { $('settings-err').textContent = msg || ''; $('settings-err').hidden = !msg; };

@@ -1,8 +1,8 @@
 # Local LAN server
 
-`server/local.mjs` runs the dashboard on your Windows PC for every device on your home network, faster than the
-hosted site. It imports the Cloudflare Worker's own code (`worker/live-proxy.js`), so both stay in step, and adds a
-shared stock stream and a local snapshot build. GitHub Pages and the `bbg-live` Worker keep working as before.
+`server/local.mjs` runs the dashboard on your Windows PC for every device on your home network, with live
+prices the website doesn't have. Its quotes and data jobs are in `server/feeds.mjs`; it adds a shared stock stream and
+a local snapshot build. GitHub Pages works independently of it.
 
 ## One-time setup
 
@@ -26,23 +26,22 @@ The app sees `proxy/health` and switches to the local server for `/data`, the qu
 FEEDS shows the jobs under "Local server (data refresh)". `http://<pc>:8080/proxy/health` shows which keys are
 loaded (yes/no only), the stream state and the last snapshot build.
 
-| Job | Hosted (Worker / GitHub) | Local |
+| Job | Website (GitHub builds) | Local |
 | --- | --- | --- |
-| Quote relay (Yahoo + iTick) | every 15 s per browser | every 10 s, 4 s shared cache |
-| Finnhub news / RSS | 10 min | 2 min / 5 min (Google News throttles) |
-| Forex Factory, FedWatch | 60 min | 15 min (Forex Factory throttles), 10 min |
-| Treasury curve | 2 h | 30 min |
-| Massive, Alpha Vantage, Eulerpool | 6 h, 24 h, 12 h | same (free-tier limits) |
+| Quotes (Yahoo) | snapshot only | every 10 s, 4 s shared cache |
+| Finnhub news / RSS | snapshot only | 2 min / 5 min (Google News throttles) |
+| Forex Factory, FedWatch | snapshot only | 15 min (Forex Factory throttles), 10 min |
+| Treasury curve | snapshot only | 30 min |
+| Massive, Alpha Vantage, Eulerpool | snapshot only | 6 h, 24 h, 12 h (free-tier limits) |
 | Snapshot (`tools/fetch_data.py`) | a few GitHub builds a day | every 15 min |
 | CoinGecko crypto table | each browser | one shared call, cached 2 min |
-| Stock stream | Finnhub, one connection per browser | one shared connection: Alpaca (SIP, IEX if the plan has no SIP) for US stocks, Finnhub for FX |
+| Stock stream | Finnhub, with a key typed in that browser | one shared connection: Alpaca (SIP, IEX if the plan has no SIP) for US stocks, Finnhub for FX |
 
-Limits kept: iTick runs 1 call a minute here, so with the Worker's 5 every 2 minutes the shared key stays under 5 a
-minute. Massive's 5 calls a minute, Alpha Vantage's 25 a day and Eulerpool keep the Worker's intervals, and the
+Limits kept: the intervals above stay under Massive's 5 calls a minute and Alpha Vantage's 25 a day, and the
 Python build caches those sources on disk (`.cache/`). If Alpaca refuses the stream because another app is using the
 account's connection (code 406), the server leaves it alone, uses Finnhub for stocks and tries again in 30 minutes.
-The stream connections close a minute after the last device disconnects, so the hosted site can use the Finnhub key.
+The stream connections close a minute after the last device disconnects, so a browser on the website can use the same Finnhub key.
 
-Overrides (environment variables, set before starting): `PORT`, `ITICK_CALLS`, `EVERY_FH`, `EVERY_RSS0`,
+Overrides (environment variables, set before starting): `PORT`, `EVERY_FH`, `EVERY_RSS0`,
 `EVERY_RSS1`, `EVERY_FF`, `EVERY_FEDWATCH`, `EVERY_TREASURY` (minutes), `PULL_MARKET_MIN`, `PULL_OFF_MIN`,
 `ALPACA_FEED` (`sip` or `iex`), `PYTHON`.

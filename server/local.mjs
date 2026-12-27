@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Local LAN server: the dashboard plus everything the Cloudflare Worker does, running on this PC so it updates faster.
+// Local LAN server: the dashboard with live quotes, its data jobs and a shared stock stream, running on this PC.
 //   GET  /proxy/health   what this server offers (the app switches to it automatically)
-//   GET  /proxy/live     live quotes: iTick + Yahoo, the Worker's own code (worker/live-proxy.js), 4 s cache
-//   GET  /proxy/data     news, calendar, FedWatch, Treasury curve, Massive, Alpha Vantage, Eulerpool: the Worker's jobs,
-//                        run here every minute with shorter intervals (EVERY_* below), state kept in .cache/
+//   GET  /proxy/live     live quotes from Yahoo Finance (server/feeds.mjs), 4 s cache
+//   GET  /proxy/data     news, calendar, FedWatch, Treasury curve, Massive, Alpha Vantage, Eulerpool: the jobs in
+//                        server/feeds.mjs, checked every minute (intervals: EVERY_* below), state kept in .cache/
 //   WS   /proxy/stream   ONE shared upstream stock stream for every device on the LAN: Alpaca (if its keys are set)
 //                        for US stocks, Finnhub for FX and as the fallback; sent to the app in Finnhub's message format
 //   POST /proxy/pull     rebuild data/market.json now with tools/fetch_data.py (also on its own every 15 min;
@@ -19,7 +19,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import worker from '../worker/live-proxy.js';
+import * as feeds from './feeds.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
@@ -27,12 +27,13 @@ const PORT = +opt('--port', process.env.PORT || 8080) || 8080;
 const HOST = args.includes('--localhost') ? '127.0.0.1' : '0.0.0.0';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, '.cache');
-const STATE_FILE = path.join(CACHE, 'local-worker-state.json');
+const STATE_FILE = path.join(CACHE, 'feeds-state.json');
+const OLD_STATE_FILE = path.join(CACHE, 'local-worker-state.json');   // the name before December 2026
 const SNAP = path.join(ROOT, 'data', 'market.json');
 fs.mkdirSync(CACHE, { recursive: true });
 fs.mkdirSync(path.dirname(SNAP), { recursive: true });
 
-const SECRET_NAMES = ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY', 'ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY', 'BLS_CONTACT_EMAIL'];
+const SECRET_NAMES = ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY', 'ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY', 'BLS_CONTACT_EMAIL'];
 const secret = (k) => (process.env[k] || '').trim();
 const secretValues = new Set();   // every value used since the start, replaced ones included, so none reaches the log
 const rememberSecrets = () => SECRET_NAMES.map(secret).filter((v) => v.length >= 6).forEach((v) => secretValues.add(v));
@@ -40,46 +41,35 @@ rememberSecrets();
 const mask = (s) => [...secretValues].reduce((t, v) => t.split(v).join('***'), String(s == null ? '' : s));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), mask(a.join(' ')));
 
-// ---------- The Worker, run locally ----------
-let store = {};
-try { store = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch (e) { /* first start */ }
-const kv = {
-  async get(k, type) { const v = store[k]; return v == null ? null : type === 'json' ? JSON.parse(v) : v; },
-  async put(k, v) { store[k] = v; const tmp = STATE_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(store)); fs.renameSync(tmp, STATE_FILE); },
-};
-// Free-tier limits: iTick 5 calls a minute per key, shared with the Cloudflare Worker (5 every 2 min), so 1 a minute here
-// (2 hit 429 now and then).
-// Massive (5 a minute), Alpha Vantage (25 a day) and Eulerpool keep the Worker's intervals; the keyless and generous jobs run faster.
-const env = { ITICK_KV: kv, DATA_TASKS_PER_RUN: '3', ITICK_CALLS: '1', EVERY_FH: '2', EVERY_RSS0: '5', EVERY_RSS1: '5',   // Google News (AP, Reuters) answers 429 when asked more often
-   EVERY_FF: '15', EVERY_FEDWATCH: '10', EVERY_TREASURY: '30' };   // Forex Factory throttles frequent reads: 15 min
-for (const k of ['DATA_TASKS_PER_RUN', 'ITICK_CALLS', 'ITICK_SYMBOLS', 'EVERY_FH', 'EVERY_RSS0', 'EVERY_RSS1', 'EVERY_FF', 'EVERY_FEDWATCH', 'EVERY_TREASURY']) if (process.env[k]) env[k] = process.env[k];
-const loadWorkerKeys = () => ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'].forEach((k) => { if (secret(k)) env[k] = secret(k); else delete env[k]; });
-loadWorkerKeys();
+// ---------- Data jobs (server/feeds.mjs) ----------
+// What the jobs last fetched and when each is next due; kept on disk so a restart doesn't spend free-tier calls again.
+let state = {};
+try { state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch (e) {
+  try { state = JSON.parse(JSON.parse(fs.readFileSync(OLD_STATE_FILE, 'utf8')).state); delete state.itick; } catch (err) { /* first start */ }
+}
+function saveState() {
+  const tmp = STATE_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, STATE_FILE);
+  fs.rmSync(OLD_STATE_FILE, { force: true });
+}
+// Massive (5 calls a minute), Alpha Vantage (25 a day) and Eulerpool keep the intervals in feeds.mjs; the keyless and
+// generous jobs run faster. Google News (AP, Reuters) answers 429 when asked more than every 5 min; Forex Factory throttles too.
+const env = { EVERY_FH: '2', EVERY_RSS0: '5', EVERY_RSS1: '5', EVERY_FF: '15', EVERY_FEDWATCH: '10', EVERY_TREASURY: '30' };
+for (const k of Object.keys(env)) if (process.env[k]) env[k] = process.env[k];
+const JOBS_PER_RUN = Math.max(1, Number(process.env.DATA_TASKS_PER_RUN) || 3);
+const loadFeedKeys = () => ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'].forEach((k) => { if (secret(k)) env[k] = secret(k); else delete env[k]; });
+loadFeedKeys();
 
 let running = false, firstRun = true;
-async function scheduled() {
+async function runJobs() {
   if (running) return;
   running = true;
-  const waits = [];
   try {
-    const e = firstRun ? { ...env, DATA_TASKS_PER_RUN: '20' } : env;   // first run after a start: every overdue job at once
-    await worker.scheduled({}, e, { waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits);
+    await feeds.runJobs(env, state, firstRun ? 20 : JOBS_PER_RUN);   // first run after a start: every overdue job at once
+    saveState();
     firstRun = false;
-  } catch (err) { log('scheduled run failed:', err && err.message); }
+  } catch (err) { log('data jobs failed:', err && err.message); }
   running = false;
-}
-
-const workerCall = async (pathAndQuery) => {
-  const res = await worker.fetch(new Request('http://localhost:' + PORT + pathAndQuery, { headers: { Origin: 'http://localhost:8080' } }), env, { waitUntil() {} });
-  return res.json();
-};
-
-async function data(res) {
-  const j = await workerCall('/data');
-  j.source = 'Local server';
-  (j.feeds || []).forEach((f) => { f.group = 'Local server'; f.detail = String(f.detail || '').replace(/Worker secret (\w+) not set/, '$1 not saved: add it in SETTINGS → KEYS & LOGINS on the PC, or run set-keys.bat'); });
-  send(res, 200, j);
 }
 
 const quoteCache = new Map();   // symbol -> { at, q }: many devices polling share one upstream call
@@ -89,7 +79,7 @@ async function live(u, res) {
   syms.forEach((s) => { const c = quoteCache.get(s); if (c && now - c.at < 4000) quotes[s] = c.q; else need.push(s); });
   let out = { errors: {}, source: 'cache' };
   for (let i = 0; i < need.length; i += 40) {
-    const j = await workerCall('/live?symbols=' + encodeURIComponent(need.slice(i, i + 40).join(',')));
+    const j = await feeds.quotes(need.slice(i, i + 40));
     Object.entries(j.quotes || {}).forEach(([s, q]) => { quotes[s] = q; quoteCache.set(s, { at: Date.now(), q }); });
     out = { ...j, errors: { ...out.errors, ...(j.errors || {}) } };
   }
@@ -233,7 +223,7 @@ function streamClosed(c) {
   hub.clients.delete(c);
   hub.wanted = new Set([...hub.clients].flatMap((x) => [...x.subs]));
   syncSubs();
-  if (!hub.clients.size) hub.idleTimer = setTimeout(() => {   // nobody watching: free the connections (the hosted site shares the Finnhub key)
+  if (!hub.clients.size) hub.idleTimer = setTimeout(() => {   // nobody watching: free the connections (a browser on the hosted site may use the same Finnhub key)
     if (hub.clients.size) return;
     hub.alpaca && hub.alpaca.close(); hub.finnhub && hub.finnhub.close(); hub.alpaca = hub.finnhub = null; hub.status = {};
   }, 60000);
@@ -326,7 +316,7 @@ async function keysRoute(req, res) {
     Object.values(set).filter((v) => v.length >= 6).forEach((v) => secretValues.add(v));
     try { await saveKeys({ set, remove: remove.filter((k) => !(k in set)) }); } catch (e) { return send(res, 500, { ok: false, message: mask(e.message) }); }
     changed.forEach((k) => { if (k in set) process.env[k] = set[k]; else delete process.env[k]; });
-    loadWorkerKeys();
+    loadFeedKeys();
     if (changed.some((k) => /^(FINNHUB|ALPACA)_/.test(k))) restartStreams();
     log('keys updated from the dashboard:', changed.join(', '));
     send(res, 200, { ok: true, keys: keysSaved() });
@@ -362,7 +352,7 @@ const server = http.createServer(async (req, res) => {
       snapshot: { age_min: Number.isFinite(snapAgeMin()) ? Math.round(snapAgeMin()) : null, next_in_min: pullEveryMin(), last: pullState } });
     if (p === '/proxy/live') return await live(u, res);
     if (p.startsWith('/proxy/coingecko/')) return await coingecko(p.slice(17), u.search, res);
-    if (p === '/proxy/data') return await data(res);
+    if (p === '/proxy/data') return send(res, 200, feeds.dataReport(state));
     if (p.startsWith('/proxy/')) return send(res, 404, { message: 'unknown' });
     const rel = p === '/' ? '/index.html' : decodeURIComponent(p);
     if (!PUBLIC.test(rel) || rel.includes('..')) { res.writeHead(404); return res.end('Not found'); }
@@ -385,7 +375,7 @@ server.listen(PORT, HOST, () => {
   if (HOST === '0.0.0.0') Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal)
     .forEach((i) => log(`  on your LAN: http://${i.address}:${PORT}/`));
   log('keys loaded:', SECRET_NAMES.filter(secret).map((k) => k.replace(/_API.*|_CONTACT.*/, '')).join(', ') || 'none (run server\\set-keys.ps1)');
-  scheduled(); setInterval(scheduled, 60000);
+  runJobs(); setInterval(runJobs, 60000);
   const failedRecently = () => pullState.ok === false && Date.now() - Date.parse(pullState.at) < 10 * 60000;   // a failed build waits 10 min
   const tick = () => { if (snapAgeMin() >= pullEveryMin() && !failedRecently()) pull(); };
   tick(); setInterval(tick, 60000);

@@ -7,7 +7,6 @@ $dir = Join-Path $env:USERPROFILE '.bbg-board'
 $file = Join-Path $dir 'keys.xml'
 $names = [ordered]@{
   'FINNHUB_API_KEY'       = 'Finnhub (stock/FX stream, news, earnings)'
-  'ITICK_API_KEY'         = 'iTick (futures quotes)'
   'MASSIVE_API_KEY'       = 'Massive (settlements, funding, economy)'
   'ALPHAVANTAGE_API_KEY'  = 'Alpha Vantage (payrolls, retail sales, GDP)'
   'EULERPOOL_API_KEY'     = 'Eulerpool (credit windows)'
@@ -17,6 +16,7 @@ $names = [ordered]@{
 }
 $keys = @{}
 if (Test-Path $file) { $keys = Import-Clixml $file }
+foreach ($k in @($keys.Keys)) { if (-not $names.Contains($k)) { $keys.Remove($k) } }   # forget keys of sources the dashboard no longer uses
 New-Item -ItemType Directory -Force $dir | Out-Null
 Write-Host "Saving keys to $file (encrypted to $env:USERNAME on $env:COMPUTERNAME). Press Enter to keep/skip a key."
 foreach ($k in $names.Keys) {

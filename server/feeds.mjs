@@ -1,9 +1,7 @@
-// Cloudflare Worker (free plan) for the hosted dashboard. Two jobs:
-//
-// 1. Live quotes (any path except /data, ?symbols=ES=F,^VIX,...): futures, indices, VIX, DXY, FX, commodities,
-//    yields and stocks. iTick first for the symbols its scheduled run refreshes, Yahoo Finance for the rest.
-// 2. Data refresh (GET /data): the scheduled run (cron "*/2 * * * *") keeps these sections fresh in KV, so the
-//    dashboard no longer waits for a GitHub build to see them:
+// The local server's data feeds (used by server/local.mjs): live quotes, and the jobs that keep the dashboard fresh
+// between snapshot builds.
+//   quotes(symbols)       live quotes from Yahoo Finance: futures, indices, VIX, DXY, FX, commodities, yields, stocks
+//   runJobs(env, st, n)   runs up to n overdue data jobs, most overdue first, and stores their results in st:
 //      news            Finnhub market news + publisher RSS feeds                       every 10 min
 //      ff              Forex Factory calendar for this week (actuals as released)      hourly
 //      fedwatch        FOMC probabilities: fed funds futures (Yahoo) + NY Fed EFFR     hourly
@@ -11,37 +9,15 @@
 //      massive         Massive /fed/v1: funding conditions, economy, indicators        every 6 h
 //      av              Alpha Vantage: payrolls, retail sales, GDP                      daily
 //      eulerpool       Eulerpool: sovereign spreads, credit spreads, default probs     every 12 h
-//    The GitHub build still runs a few times a day for everything else and as a fallback.
+//   dataReport(st)        the sections and feed statuses the app reads
 //
-// Secrets (Settings -> Variables and Secrets, type "Secret"; values are never sent to the browser or logged):
-//   ITICK_API_KEY, FINNHUB_API_KEY, MASSIVE_API_KEY, ALPHAVANTAGE_API_KEY, EULERPOOL_API_KEY.
-//   Each one is optional: without it that section is simply skipped.
-// Bindings: KV namespace bound as ITICK_KV (the name is historical; it now holds all of the Worker's data),
-//   cron trigger "*/2 * * * *". Setup: docs/cloudflare-worker-setup.md.
-//
-// Free-plan limits this respects: one KV write per scheduled run (720 a day, limit 1,000), at most 50 outbound
-// requests per run, one data job per run (DATA_TASKS_PER_RUN), Massive 5 calls a minute, Alpha Vantage 25 a day.
-//
-// Optional plain-text variables: ITICK_HOST (default https://api-free.itick.org), ITICK_SYMBOLS, ITICK_CALLS (default 5),
-// ITICK_GAP_MS (default 2500), DATA_TASKS_PER_RUN (default 1), SNAPSHOT_URL (the GitHub snapshot, used once to seed history).
+// env holds the keys (each optional: without it that job is skipped): FINNHUB_API_KEY, MASSIVE_API_KEY,
+// ALPHAVANTAGE_API_KEY, EULERPOOL_API_KEY. They are masked in every status message.
+// Free-tier limits kept: Massive 5 calls a minute, Alpha Vantage 25 a day.
 
-const ALLOW_ORIGINS = ['https://jestersdevils.github.io', 'http://localhost:8080', 'null'];   // 'null' = the single-file dist/markets-monitor.html opened from disk; add your own if you host elsewhere
 const SNAPSHOT_URL = 'https://jestersdevils.github.io/bbg-board/data/market.json';
 const UA = 'Mozilla/5.0 (markets-monitor)';                // same identification the GitHub build uses
-const SECRETS = ['ITICK_API_KEY', 'FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'];
-
-// App symbol -> [type, region, iTick code]. The free plan allows single-instrument quotes only, 5 calls a minute.
-const ITICK = {
-  'ES=F': ['future', 'US', 'ES'], 'NQ=F': ['future', 'US', 'NQ'], 'YM=F': ['future', 'US', 'YM'], 'RTY=F': ['future', 'US', 'RTY'],
-  'CL=F': ['future', 'US', 'CL'], 'GC=F': ['future', 'US', 'GC'], 'NG=F': ['future', 'US', 'NG'], 'HG=F': ['future', 'US', 'HG'],
-  'SI=F': ['future', 'US', 'SI'], 'ZN=F': ['future', 'US', 'ZN'], 'ZB=F': ['future', 'US', 'ZB'], 'RB=F': ['future', 'US', 'RB'],
-  'HO=F': ['future', 'US', 'HO'], 'PL=F': ['future', 'US', 'PL'], 'ZC=F': ['future', 'US', 'ZC'], 'ZW=F': ['future', 'US', 'ZW'], 'ZS=F': ['future', 'US', 'ZS'],
-  'EURUSD=X': ['forex', 'GB', 'EURUSD'], 'JPY=X': ['forex', 'GB', 'USDJPY'], 'GBPUSD=X': ['forex', 'GB', 'GBPUSD'], 'CAD=X': ['forex', 'GB', 'USDCAD'],
-  'CHF=X': ['forex', 'GB', 'USDCHF'], 'AUDUSD=X': ['forex', 'GB', 'AUDUSD'],
-  AAPL: ['stock', 'US', 'AAPL'], MSFT: ['stock', 'US', 'MSFT'], NVDA: ['stock', 'US', 'NVDA'], AMZN: ['stock', 'US', 'AMZN'],
-  GOOGL: ['stock', 'US', 'GOOGL'], META: ['stock', 'US', 'META'], AVGO: ['stock', 'US', 'AVGO'], TSLA: ['stock', 'US', 'TSLA'],
-};
-const ITICK_DEFAULT = ['ES=F', 'NQ=F', 'YM=F', 'RTY=F', 'CL=F'];
+const SECRETS = ['FINNHUB_API_KEY', 'MASSIVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'EULERPOOL_API_KEY'];
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
 const fnum = (v) => { if (v === null || v === undefined || v === '' || v === '.') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
@@ -61,64 +37,9 @@ async function get(url, { text = false, headers = {}, timeout = 20000 } = {}) {
   return text ? res.text() : res.json();
 }
 
-// ================================================================================================
-// iTick (live quotes for a few symbols, refreshed by the scheduled run)
-// ================================================================================================
-const itickList = (env) => (env.ITICK_SYMBOLS ? env.ITICK_SYMBOLS.split(',').map((s) => s.trim()) : ITICK_DEFAULT).filter((s) => ITICK[s]);
-
-async function itickRound(env, st) {
-  st = st || { at: 0, quotes: {}, fetched: {}, errors: [] };
-  const calls = Math.max(1, Number(env.ITICK_CALLS) || 5), gap = Number(env.ITICK_GAP_MS) || 2500;
-  const host = (env.ITICK_HOST || 'https://api-free.itick.org').replace(/\/+$/, '');
-  const due = itickList(env).sort((a, b) => (st.fetched[a] || 0) - (st.fetched[b] || 0)).slice(0, calls);   // oldest first
-  st.errors = []; st.at = Date.now();
-  for (const [i, sym] of due.entries()) {
-    if (i) await sleep(gap);
-    const [type, region, code] = ITICK[sym];
-    try {
-      const res = await fetch(`${host}/${type}/quote?region=${region}&code=${code}`, { headers: { accept: 'application/json', token: env.ITICK_API_KEY } });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || (j.code !== 0 && j.code !== undefined)) throw new Error(`HTTP ${res.status} ${(j.msg || j.message || '').toString().slice(0, 80)}`);
-      const d = j.data || {};
-      st.fetched[sym] = Date.now();
-      if (!num(d.ld) || !num(d.t)) {                       // answered, but no price: say so instead of skipping silently
-        st.errors.push(`${code}: no price in reply (` + (Object.keys(d).length ? 'fields ' + Object.keys(d).slice(0, 12).join(',') : 'data ' + JSON.stringify(j.data).slice(0, 60)) + ')');
-        continue;
-      }
-      const t = num(d.t) > 1e11 ? num(d.t) : num(d.t) * 1000;
-      st.quotes[sym] = { last: num(d.ld), time: new Date(t).toISOString(), open: num(d.o), high: num(d.h), low: num(d.l), prev_close: num(d.p), src: 'iTick' };
-    } catch (e) {
-      st.errors.push(`${code}: ${mask(e.message, env)}`);
-      if (/429/.test(e.message)) break;                    // rate limited: stop this round
-    }
-  }
-  return st;
-}
-
-// Finnhub trade stream relayed through the Worker, so the FINNHUB_API_KEY secret never reaches a browser.
-// The dashboard connects to wss://<worker>/stream and sends Finnhub's own subscribe messages; trades come back unchanged.
-async function finnhubStream(req, env, origin) {
-  if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket upgrade', { status: 426 });
-  if (!ALLOW_ORIGINS.includes(origin)) return new Response('origin not allowed', { status: 403 });
-  if (!env.FINNHUB_API_KEY) return new Response('FINNHUB_API_KEY secret not set on this Worker', { status: 503 });
-  const r = await fetch('https://ws.finnhub.io/?token=' + encodeURIComponent(env.FINNHUB_API_KEY), { headers: { Upgrade: 'websocket' } });
-  const up = r.webSocket;
-  if (!up) return new Response('Finnhub refused the stream: HTTP ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 200).replace(/token=\w+/g, 'token=***'), { status: 502 });
-  const [client, server] = Object.values(new WebSocketPair());
-  up.accept(); server.accept();
-  server.addEventListener('message', (e) => {             // pass on only (un)subscribe requests for plain symbols
-    try { const m = JSON.parse(e.data); if (/^(un)?subscribe$/.test(m.type) && /^[\w:.=^\-]{1,30}$/.test(m.symbol)) up.send(JSON.stringify({ type: m.type, symbol: m.symbol })); } catch (err) { /* ignore */ }
-  });
-  up.addEventListener('message', (e) => { try { server.send(e.data); } catch (err) { /* client gone */ } });
-  const shut = (ws) => () => { try { ws.close(1000, 'closed'); } catch (err) { /* already closed */ } };
-  server.addEventListener('close', shut(up)); server.addEventListener('error', shut(up));
-  up.addEventListener('close', shut(server)); up.addEventListener('error', shut(server));
-  return new Response(null, { status: 101, webSocket: client });
-}
-
 async function yahoo(sym) {
   const res = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?interval=1m&range=1d&includePrePost=true',
-    { headers: { 'User-Agent': UA, Accept: 'application/json' }, cf: { cacheTtl: 5, cacheEverything: true } });
+    { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const x = (await res.json()).chart.result[0], m = x.meta || {}, ts = x.timestamp || [], cl = ((x.indicators || {}).quote || [{}])[0].close || [];
   let last = m.regularMarketPrice, t = m.regularMarketTime;
@@ -632,7 +553,7 @@ async function eulerpool(env, st) {
 }
 
 // ================================================================================================
-// Scheduler: one data job per run, most overdue first; everything saved in ONE KV value
+// Scheduler: most overdue job first
 // ================================================================================================
 const TASKS = [  // minutes between runs, minutes before a retry after a failure, the secret it needs, the feed row it reports as
   { id: 'fh', every: 10, retry: 10, need: 'FINNHUB_API_KEY', run: finnhubNews, feed: ['finnhub_news', 'Finnhub market news'] },
@@ -649,10 +570,10 @@ const TASKS = [  // minutes between runs, minutes before a retry after a failure
 // Optional EVERY_<ID> variables (minutes, e.g. EVERY_FH=2) shorten a job's interval; the local server (server/local.mjs) uses them.
 const every = (t, env) => Math.max(1, Number(env['EVERY_' + t.id.toUpperCase()]) || t.every);
 
-async function runTasks(env, st, n) {
+export async function runJobs(env, st, n) {
   st.data = st.data || {}; st.status = st.status || {}; st.due = st.due || {}; st.hist = st.hist || {};
   const now = Date.now();
-  for (const t of TASKS) if (t.need && !env[t.need]) st.status[t.id] = { ok: null, detail: `Worker secret ${t.need} not set`, at: now };
+  for (const t of TASKS) if (t.need && !env[t.need]) st.status[t.id] = { ok: null, detail: `${t.need} not saved: add it in SETTINGS → KEYS & LOGINS on the PC, or run set-keys.bat`, at: now };
   for (const t of TASKS) if (st.due[t.id] && st.status[t.id] && st.status[t.id].ok) st.due[t.id] = Math.min(st.due[t.id], st.status[t.id].at + every(t, env) * 60000);
   const due = TASKS.filter((t) => (!t.need || env[t.need]) && (st.due[t.id] || 0) <= now).sort((a, b) => (st.due[a.id] || 0) - (st.due[b.id] || 0));
   for (const t of due.slice(0, n)) {
@@ -668,7 +589,7 @@ async function runTasks(env, st, n) {
   return due.slice(0, n).map((t) => t.id);
 }
 
-function dataResponse(st) {
+export function dataReport(st) {
   const data = st.data || {}, status = st.status || {}, sec = {};
   const put = (k, x) => { if (x) sec[k] = { at: iso(x.at), data: x.data }; };
   put('news', newsSection({ data }));
@@ -686,69 +607,16 @@ function dataResponse(st) {
       const f = seen[id]; f.ok = !!(f.ok || s.ok);   // working if either half delivered (failures are listed in detail)
       f.detail += ' | ' + s.detail; f.at = iso(Math.max(Date.parse(f.at), s.at)); continue;
     }
-    feeds.push((seen[id] = { group: 'Cloudflare Worker', id, name, ok: s.ok, detail: s.detail, at: iso(s.at) }));
+    feeds.push((seen[id] = { group: 'Local server', id, name, ok: s.ok, detail: s.detail, at: iso(s.at) }));
   }
-  if (data.massive) feeds.push({ group: 'Cloudflare Worker', id: 'massive_econ', name: 'Massive economic data', ok: true, detail: `${data.massive.items.length} series`, at: iso(data.massive.at) });
-  return { generated_at: new Date().toISOString(), source: 'Cloudflare Worker', sections: sec, feeds,
+  if (data.massive) feeds.push({ group: 'Local server', id: 'massive_econ', name: 'Massive economic data', ok: true, detail: `${data.massive.items.length} series`, at: iso(data.massive.at) });
+  return { generated_at: new Date().toISOString(), source: 'Local server', sections: sec, feeds,
     next_due: Object.fromEntries(Object.entries(st.due || {}).map(([k, v]) => [k, iso(v)])) };
 }
 
-// ================================================================================================
-const MEM = { st: null, readAt: 0, it: null, inflight: null };
-async function loadState(env) {
-  return (await env.ITICK_KV.get('state', 'json')) ||
-    { itick: await env.ITICK_KV.get('itick', 'json'), data: {}, status: {}, due: {}, hist: {} };   // first run after the upgrade
+// Latest Yahoo quote for each symbol; a symbol that fails is listed in errors and the rest still come back.
+export async function quotes(symbols) {
+  const out = {}, errors = {};
+  await Promise.all(symbols.map((s) => yahoo(s).then((q) => { out[s] = q; }, (e) => { errors[s] = e.message; })));
+  return { quotes: out, errors, source: 'Yahoo' };
 }
-async function readState(env) {          // requests read what the scheduled run saved (memoised 10 s per copy of the Worker)
-  if (MEM.st && Date.now() - MEM.readAt < 10000) return MEM.st;
-  MEM.st = await loadState(env);
-  MEM.readAt = Date.now();
-  return MEM.st;
-}
-async function itickState(env) {
-  if (env.ITICK_KV) return (await readState(env)).itick || { at: 0, quotes: {}, fetched: {}, errors: ['no scheduled run yet: add the cron trigger'] };
-  const refresh = Math.max(30, Number(env.ITICK_REFRESH_SEC) || 120);   // fallback without KV
-  if (MEM.inflight) { await MEM.inflight; return MEM.it; }
-  if (MEM.it && Date.now() - MEM.it.at < refresh * 1000) return MEM.it;
-  MEM.inflight = itickRound(env, MEM.it).then((x) => { MEM.it = x; }).finally(() => { MEM.inflight = null; });
-  await MEM.inflight;
-  return MEM.it;
-}
-
-export default {
-  async scheduled(event, env, ctx) {
-    if (!env.ITICK_KV) return;
-    ctx.waitUntil((async () => {
-      const st = await loadState(env);
-      if (env.ITICK_API_KEY) st.itick = await itickRound(env, st.itick);
-      await runTasks(env, st, Math.max(1, Number(env.DATA_TASKS_PER_RUN) || 1));
-      await env.ITICK_KV.put('state', JSON.stringify(st));   // the run's only KV write
-    })());
-  },
-
-  async fetch(req, env, ctx) {
-    const origin = req.headers.get('Origin') || '';
-    const cors = { 'Access-Control-Allow-Origin': ALLOW_ORIGINS.includes(origin) ? origin : ALLOW_ORIGINS[0], Vary: 'Origin', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
-    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-    const u = new URL(req.url);
-    if (u.pathname.replace(/\/+$/, '') === '/stream') return finnhubStream(req, env, origin);
-    if (u.pathname.replace(/\/+$/, '') === '/data') {
-      if (!env.ITICK_KV) return new Response(JSON.stringify({ error: 'no KV namespace bound as ITICK_KV', sections: {}, feeds: [] }), { status: 503, headers: cors });
-      return new Response(JSON.stringify(dataResponse(await readState(env))), { headers: cors });
-    }
-    const syms = [...new Set((u.searchParams.get('symbols') || '').split(',').map((s) => s.trim()).filter((s) => /^[\w^=.\-]{1,20}$/.test(s)))].slice(0, 120);
-    const quotes = {}, errors = {}, sources = [];
-    let it = null;
-    if (env.ITICK_API_KEY && syms.some((s) => itickList(env).includes(s))) {
-      try { it = await itickState(env); sources.push('iTick'); if (it.errors && it.errors.length) errors.itick = it.errors.join('; '); }
-      catch (e) { errors.itick = e.message; }
-    }
-    const fresh = (s) => it && it.quotes[s] && Date.now() - (it.fetched[s] || 0) < 15 * 60000;   // stale iTick -> Yahoo
-    const rest = syms.filter((s) => !fresh(s));
-    syms.forEach((s) => { if (fresh(s)) quotes[s] = it.quotes[s]; });
-    const yq = rest.slice(0, 40);                         // free plan: at most 50 outbound requests per call
-    if (yq.length) sources.push('Yahoo');
-    await Promise.all(yq.map((s) => yahoo(s).then((q) => { quotes[s] = q; }, (e) => { errors[s] = e.message; })));
-    return new Response(JSON.stringify({ quotes, errors, source: sources.join(' + ') || 'none', itick_round_age_s: it && it.at ? Math.round((Date.now() - it.at) / 1000) : null, itick_mode: env.ITICK_KV ? 'scheduled + KV' : 'in-request (add KV + cron for reliability)' }), { headers: cors });
-  },
-};

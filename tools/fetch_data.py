@@ -263,12 +263,6 @@ def main(out):
     daily = download(syms, period='10d', interval='1d')
     intra = download(syms, period='5d', interval='5m', prepost=True)
     quotes = build_quotes(daily, intra)
-    import itick
-    if itick.key():
-        try:
-            n, used, det = itick.fill(quotes, Q, num); print('itick:', det); mark('itick', (n > 0) if 'turned off' not in det else None, det)
-        except Exception as e: ERRORS.append(f'itick quotes: {e}'); mark('itick', False, str(e)[:160])
-    else: mark('itick', None, 'ITICK_API_KEY secret not set')
     import massive
     if massive.key():
         try:
@@ -325,9 +319,8 @@ def main(out):
             ERRORS.append('fedwatch: ' + traceback.format_exc(limit=2))
     except Exception:
         ev = {}; ERRORS.append('events: ' + traceback.format_exc(limit=2))
-    ny = sum(1 for q in quotes.values() if q.get('src') != 'iTick')
-    mark('yahoo', ny > 0, f'{ny} of {len(Q)} instruments')
-    FEEDS = [('Prices', 'itick', 'iTick real-time quotes'), ('Prices', 'massive', 'Massive futures settlements'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
+    mark('yahoo', len(quotes) > 0, f'{len(quotes)} of {len(Q)} instruments')
+    FEEDS = [('Prices', 'massive', 'Massive futures settlements'), ('Prices', 'yahoo', 'Yahoo Finance quotes (yfinance)'),
              ('Prices', 'treasury', 'U.S. Treasury yield curve'), ('Prices', 'eulerpool', 'Eulerpool credit (sovereign spreads, credit spreads, default probabilities)'), ('Prices', 'fedwatch', 'Fed funds futures + NY Fed EFFR'),
              ('News', 'finnhub_news', 'Finnhub market news'), ('News', 'rss', 'Publisher RSS feeds'),
              ('Calendar', 'fh_earnings', 'Finnhub earnings'), ('Calendar', 'av_earnings', 'Alpha Vantage earnings'), ('Calendar', 'massive_events', 'Massive corporate events (earnings, dividends)'), ('Calendar', 'massive_economy', 'Massive funding conditions + economy'),
@@ -338,7 +331,7 @@ def main(out):
               'at': pd.Timestamp(STATUS[k]['at'], unit='s', tz='UTC').isoformat() if STATUS[k].get('at') else None} for g, k, n in FEEDS if k in STATUS]
     data = {'version': 1, 'provider': 'snapshot', **ev, 'generated_at': NOW.isoformat(),
             'source': 'Yahoo Finance (via yfinance) · U.S. Treasury · NYSE calendar',
-            'delay_note': 'Snapshot rebuilt a few times a day; live prices stream in the browser and the Cloudflare Worker refreshes news, calendar, rates and credit data',
+            'delay_note': 'Snapshot rebuilt a few times a day; the local server adds live prices and refreshes news, calendar, rates and credit data in between',
             'clock': clk, 'quotes': quotes, 'groups': dict(GROUPS, tape=TAPE), 'openings': openings,
             'curve': curve, 'fairvalue': fairvalue, 'feeds': feeds, 'errors': ERRORS}
     me = data.get('massive_economy') or {}

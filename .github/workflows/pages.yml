@@ -1,10 +1,9 @@
 # Builds the site, fetches free market data (Yahoo Finance via yfinance, U.S. Treasury, NYSE calendar)
 # into data/market.json, and deploys everything to GitHub Pages.
 # Runs on every push to main, on demand (Actions tab, or the app's REFRESH button with a token), and on a
-# schedule of a few builds a day (below). The Cloudflare Worker (worker/live-proxy.js) refreshes news, calendar
-# actuals, FedWatch, the Treasury curve, Massive and Eulerpool data in between; live prices come from the browser
-# live layer. These builds cover the NYSE calendar, FOMC/BLS schedules, earnings, futures settlements, openings
-# and fair value, and are the fallback for everything else. (GitHub may start scheduled runs late.)
+# schedule of a few builds a day (below). These builds supply everything on the website except
+# what the browser streams itself (crypto, and stocks with a Finnhub key). The local server (server/local.mjs) runs
+# its own, more frequent refresh. (GitHub may start scheduled runs late.)
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 on:
@@ -66,8 +65,6 @@ jobs:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
           EULERPOOL_API_KEY: ${{ secrets.EULERPOOL_API_KEY }}
-          ITICK_API_KEY: ${{ secrets.ITICK_API_KEY }}
-          ITICK_BUILD_SYMBOLS: ${{ vars.ITICK_BUILD_SYMBOLS }}
           BLS_CONTACT_EMAIL: ${{ secrets.BLS_CONTACT_EMAIL }}
           MM_CACHE_DIR: .cache
         run: python tools/fetch_data.py _site/data/market.json
