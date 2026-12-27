@@ -863,6 +863,16 @@
   const SERVER_KEYS = [['FINNHUB_API_KEY', 'Finnhub', 'stock and FX stream, news, earnings'],  ['MASSIVE_API_KEY', 'Massive', 'settlements, funding, economy'], ['ALPHAVANTAGE_API_KEY', 'Alpha Vantage', 'payrolls, retail sales, GDP'],
     ['EULERPOOL_API_KEY', 'Eulerpool', 'credit windows'], ['ALPACA_API_KEY_ID', 'Alpaca key ID', 'real-time stock stream'],
     ['ALPACA_API_SECRET_KEY', 'Alpaca secret key', 'real-time stock stream'], ['BLS_CONTACT_EMAIL', 'BLS contact email', 'release calendar']];
+  // Narwhal's key belongs only in the GitHub secrets: the builds are the one spender of its monthly credit (tools/narwhal.py).
+  function narwhalKeyRow() {
+    const m = [state.model, state.extras].find((x) => x && x.provider === 'snapshot') || {};
+    const f = (m.feeds || []).find((x) => x.id === 'narwhal'), refused = f && /key refused/.test(f.detail || '');
+    const st = refused ? '○ refused' : m.narwhal ? '● working' : f && /not set/.test(f.detail || '') ? '○ not set' : '○ no data yet';
+    return el('div', { className: 'bb-key' }, el('span', null, el('b', { textContent: 'Narwhal' }), ' rate odds, world yields, auctions, positioning'),
+      el('span', { className: 'bb-key-st' + (st[0] === '●' ? ' on' : ''), textContent: st }),
+      el('span', { className: 'bb-key-w' }, 'This key is saved on GitHub, not here, so only the website builds spend its $10 monthly credit. Add it as NARWHAL_API_KEY: ',
+        el('a', { href: 'https://github.com/' + C.github.repo + '/settings/secrets/actions/new', target: '_blank', rel: 'noopener', textContent: 'open GitHub secrets' }), '. The windows fill at the next build.'));
+  }
   const settingsErr = (msg) => { $('settings-err').textContent = msg || ''; $('settings-err').hidden = !msg; };
   function renderServerKeys(h) {
     const note = $('sk-note'), rows = $('sk-rows'), edit = !!(h && h.keys_editable);
@@ -870,6 +880,7 @@
     if (!h) {
       note.replaceChildren('Provider keys can\'t be typed into this copy of the dashboard, because it has no private place to keep them. Open it from the local server on your PC (start-lan-server.bat) to update them here. The keys for the GitHub builds are changed in ',
         el('a', { href: 'https://github.com/' + C.github.repo + '/settings/secrets/actions', target: '_blank', rel: 'noopener', textContent: 'the repository\'s secrets' }), '.');
+      rows.append(narwhalKeyRow());
       return;
     }
     note.textContent = edit ? 'Saved encrypted on this PC and used right away. Saved keys are never shown. Leave a field empty to keep what is saved. The GitHub builds have their own copies.'
@@ -887,6 +898,7 @@
       }
       rows.append(row);
     });
+    rows.append(narwhalKeyRow());
   }
   let settingsOpen = 0;
   function openSettings() {
