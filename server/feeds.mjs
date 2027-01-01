@@ -233,8 +233,15 @@ async function treasury(env, st) {
   const today = etDate(), years = [...new Set([+today.slice(0, 4), +addDays(today, -45).slice(0, 4)])].sort();
   const byDate = {};
   for (const yr of years) {
-    const csv = await get('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/' +
-      `${yr}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${yr}&page&_format=csv`, { text: true, timeout: 30000 });
+    let csv;
+    try {
+      csv = await get('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/' +
+        `${yr}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${yr}&page&_format=csv`, { text: true, timeout: 30000 });
+    } catch (e) {
+      // a new year's file does not exist until its first trading day: last year's closes still stand
+      if (/^HTTP 404\b/.test(e.message) && years.length > 1 && yr === years[years.length - 1]) continue;
+      throw e;
+    }
     const lines = csv.trim().split(/\r?\n/).map((l) => l.split(',').map((c) => c.replace(/^"|"$/g, '').trim()));
     const head = lines[0];
     for (const l of lines.slice(1)) {

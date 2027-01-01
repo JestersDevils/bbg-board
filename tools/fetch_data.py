@@ -8,7 +8,7 @@ Sources
   * NYSE calendar via pandas_market_calendars (https://github.com/rsheftel/pandas_market_calendars).
 Usage: python tools/fetch_data.py out/market.json
 """
-import io, json, math, os, sys, datetime as dt, traceback, urllib.request
+import io, json, math, os, sys, datetime as dt, traceback, urllib.error, urllib.request
 import pandas as pd
 import yfinance as yf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -238,12 +238,18 @@ TENORS = [('1 Mo', '1M', 1/12), ('2 Mo', '2M', 2/12), ('3 Mo', '3M', .25), ('4 M
           ('5 Yr', '5Y', 5), ('7 Yr', '7Y', 7), ('10 Yr', '10Y', 10), ('20 Yr', '20Y', 20), ('30 Yr', '30Y', 30)]
 def treasury_curve():
     frames_ = []
-    for yr in sorted({NOW.year, (NOW - pd.Timedelta(days=45)).year}):
+    years = sorted({NOW.year, (NOW - pd.Timedelta(days=45)).year})
+    for yr in years:
         url = ('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/'
                f'{yr}/all?type=daily_treasury_yield_curve&field_tdr_date_value={yr}&page&_format=csv')
         req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (markets-monitor)'})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            frames_.append(pd.read_csv(io.StringIO(r.read().decode('utf-8'))))
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r: text = r.read().decode('utf-8')
+        except urllib.error.HTTPError as e:
+            # a new year's file does not exist until its first trading day: last year's closes still stand
+            if e.code == 404 and len(years) > 1 and yr == years[-1]: continue
+            raise
+        frames_.append(pd.read_csv(io.StringIO(text)))
     df = pd.concat(frames_)
     df['Date'] = pd.to_datetime(df['Date'])
     df = df.sort_values('Date', ascending=False).drop_duplicates('Date').reset_index(drop=True)
